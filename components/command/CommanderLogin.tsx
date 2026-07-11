@@ -17,8 +17,8 @@ export default function CommanderLogin() {
   const setLang = useAppStore((s) => s.setLang);
 
   const [mode, setMode] = useState<LoginMode>("official");
-  const [name, setName] = useState("");
-  const [pin, setPin] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [accessCode, setAccessCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,8 +30,8 @@ export default function CommanderLogin() {
     try {
       const payload =
         mode === "official"
-          ? { method: "official" as const, pin, name: name || undefined }
-          : { method: "code" as const, accessCode, name: name || undefined };
+          ? { method: "official" as const, email, password }
+          : { method: "code" as const, accessCode };
 
       const res = await fetch("/api/auth/login", {
         method: "POST",
@@ -51,7 +51,7 @@ export default function CommanderLogin() {
     }
   }
 
-  const canSubmit = mode === "official" ? !!pin : !!accessCode;
+  const canSubmit = mode === "official" ? !!email && !!password : !!accessCode;
 
   return (
     <div className="grid h-full place-items-center bg-bg2 px-6">
@@ -100,30 +100,33 @@ export default function CommanderLogin() {
         </p>
 
         <form onSubmit={onSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-fg">{t("auth.name")}</label>
-            <input
-              className="input-field"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t("auth.namePlaceholder")}
-              autoComplete="name"
-            />
-          </div>
-
           {mode === "official" ? (
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-fg">{t("auth.pinOfficial")}</label>
-              <input
-                className="input-field"
-                type="password"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                placeholder="••••••••"
-                autoComplete="current-password"
-                required
-              />
-            </div>
+            <>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-fg">{t("auth.email")}</label>
+                <input
+                  className="input-field"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={t("auth.emailPlaceholder")}
+                  autoComplete="email"
+                  required
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-fg">{t("auth.password")}</label>
+                <input
+                  className="input-field"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  required
+                />
+              </div>
+            </>
           ) : (
             <div>
               <label className="mb-1.5 block text-sm font-medium text-fg">{t("auth.accessCode")}</label>

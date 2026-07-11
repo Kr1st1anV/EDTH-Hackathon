@@ -1,49 +1,63 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 
-const DEFAULT_PIN = "leitstelle2026";
+const DEFAULT_EMAIL = "commander@leitstelle.de";
+const DEFAULT_PASSWORD = "leitstelle2026";
 const DEFAULT_ACCESS_CODE = "beacon-access-2026";
 
 type LoginBody = {
   method?: "official" | "code";
-  pin?: string;
+  email?: string;
+  password?: string;
   accessCode?: string;
-  name?: string;
 };
 
-function validCodes(): { official: string; access: string } {
+function officialCredentials() {
   return {
-    official: process.env.BEACON_COMMANDER_PIN ?? DEFAULT_PIN,
-    access: process.env.BEACON_ACCESS_CODE ?? DEFAULT_ACCESS_CODE,
+    email: (process.env.BEACON_COMMANDER_EMAIL ?? DEFAULT_EMAIL).toLowerCase(),
+    password: process.env.BEACON_COMMANDER_PASSWORD ?? DEFAULT_PASSWORD,
   };
+}
+
+function accessCode() {
+  return process.env.BEACON_ACCESS_CODE ?? DEFAULT_ACCESS_CODE;
+}
+
+function nameFromEmail(email: string): string {
+  const local = email.split("@")[0] ?? email;
+  return local
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
 }
 
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as LoginBody;
     const method = body.method ?? (body.accessCode ? "code" : "official");
-    const codes = validCodes();
+
+    let sessionName = "Leitstelle";
 
     let ok = false;
     if (method === "code") {
-      const accessCode = body.accessCode?.trim() ?? "";
-      ok = !!accessCode && accessCode === codes.access;
+      const code = body.accessCode?.trim() ?? "";
+      ok = !!code && code === accessCode();
+      sessionName = "Access code user";
     } else {
-      const pin = body.pin?.trim() ?? "";
-      ok = !!pin && pin === codes.official;
+      const email = body.email?.trim().toLowerCase() ?? "";
+      const password = body.password ?? "";
+      const expected = officialCredentials();
+      ok = !!email && !!password && email === expected.email && password === expected.password;
+      if (ok) sessionName = nameFromEmail(email);
     }
 
     if (!ok) {
       return NextResponse.json({ ok: false, error: "invalid_credentials" }, { status: 401 });
     }
 
-    const name =
-      body.name?.trim() ||
-      (method === "code" ? "Access code user" : "Leitstelle");
-
     const session = {
       id: `cmd-${randomUUID().slice(0, 8)}`,
-      name,
+      name: sessionName,
       loggedInAt: Date.now(),
       authMethod: method,
     };
