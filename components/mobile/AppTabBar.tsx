@@ -1,42 +1,29 @@
 "use client";
 
-import { Map, HandHelping, MapPin, Navigation, SlidersHorizontal } from "lucide-react";
-import { useAppStore } from "@/store/useAppStore";
+import { Map, HandHelping, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 
 export type CitizenTab = "map" | "help" | "near";
-export type DriverTab = "map" | "mission" | "controls";
-export type AppTab = CitizenTab | DriverTab;
 
-type TabDef = { id: AppTab; key: string; icon: typeof Map };
-
-const CITIZEN_TABS: TabDef[] = [
-  { id: "map", key: "app.home", icon: Map },
-  { id: "help", key: "mob.help", icon: HandHelping },
-  { id: "near", key: "mob.near", icon: MapPin },
-];
-
-const DRIVER_TABS: TabDef[] = [
-  { id: "map", key: "app.home", icon: Map },
-  { id: "mission", key: "mob.mission", icon: Navigation },
-  { id: "controls", key: "mob.controls", icon: SlidersHorizontal },
+const TABS = [
+  { id: "map" as const, key: "app.home", icon: Map },
+  { id: "help" as const, key: "mob.help", icon: HandHelping },
+  { id: "near" as const, key: "mob.near", icon: MapPin },
 ];
 
 export default function AppTabBar({
   active,
   onChange,
 }: {
-  active: AppTab;
-  onChange: (t: AppTab) => void;
+  active: CitizenTab;
+  onChange: (t: CitizenTab) => void;
 }) {
   const t = useT();
-  const role = useAppStore((s) => s.role);
-  const tabs = role === "driver" ? DRIVER_TABS : CITIZEN_TABS;
 
   return (
-    <nav className="app-tabbar" aria-label="App navigation">
-      {tabs.map((tab) => {
+    <nav className="app-tabbar" aria-label="Navigation">
+      {TABS.map((tab) => {
         const Icon = tab.icon;
         const on = active === tab.id;
         return (

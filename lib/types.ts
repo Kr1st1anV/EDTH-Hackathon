@@ -2,7 +2,10 @@
 // BEACON domain model
 // ============================================================
 
-export type Role = "government" | "citizen" | "driver";
+export type Role = "government" | "citizen";
+
+/** Commander orders buses from the public operator (BVG/VBB) — no driver app role. */
+export type BusCompanyOrder = "rescue" | "supplies";
 
 export type Status = "ok" | "warn" | "crit" | "info";
 
@@ -62,6 +65,12 @@ export interface Bus {
   patrol?: string[];
   /** dispatcher mission: care point this bus is assigned to */
   assignedCarePointId?: string | null;
+  /** stationed crew: the hub this bus belongs to — after a depot run it
+      returns HERE instead of being re-dispatched across the city */
+  homeCarePointId?: string | null;
+  /** roaming patrol: zone this bus sweeps, driving from one open request
+      to the next (supply rounds between the hubs) */
+  roamZoneId?: string | null;
   /** dispatcher: bus is on a resupply run to the HQ depot */
   headingToDepot?: boolean;
   /** while status "refilling": timestamp when the refill completes */
@@ -96,6 +105,16 @@ export interface Substation {
   name: string;
   pos: LatLng;
   failed?: boolean;
+}
+
+// ---- Critical infrastructure (map layer, AI context hints) ---
+export type KritisKind = "hospital" | "water" | "fuel";
+
+export interface KritisSite {
+  id: string;
+  name: string;
+  pos: LatLng;
+  kind: KritisKind;
 }
 
 // ---- Conterbase container module ---------------------------
@@ -135,13 +154,45 @@ export interface Lighthouse {
   catchmentResidents?: number;
 }
 
+// ---- Citizen household profile -----------------------------
+export interface HouseholdComposition {
+  adults: number;
+  children: number;
+  elderly: number;
+  pets: number;
+}
+
+export interface DisabilityProfile {
+  enabled: boolean;
+  mobility: boolean;
+  sensory: boolean;
+  cognitive: boolean;
+  notes?: string;
+}
+
+/** Verified EU European Disability Card — entitlements come from the pass, not self-reported. */
+export interface DisabilityVerification {
+  verified: boolean;
+  passId?: string;
+  country?: string;
+  issuer?: string;
+  verifiedAt?: number;
+}
+
 // ---- Citizen -----------------------------------------------
 export interface Citizen {
   id: string;
   name: string;
   pos: LatLng;
+  /** adults + children + elderly (pets excluded) */
   householdSize: number;
-  vulnerable: boolean; // elderly / medical / infant
+  /** detailed household — drives vulnerability scoring */
+  household: HouseholdComposition;
+  contactPhone: string;
+  disabilities: DisabilityProfile;
+  /** set only after scanning a valid EU disability card */
+  disabilityVerification: DisabilityVerification;
+  vulnerable: boolean; // derived: elderly / children / verified disability
   inventory: SupplyItem[];
   safeDays: number | null; // computed autonomy in days
   assignedLighthouseId: string | null;
@@ -178,6 +229,8 @@ export interface Alert {
   audience: Role[] | "all";
   /** optional attached area (blackout zone or drawn polygon) */
   area?: { name: string; polygon: LatLng[] };
+  /** warning channels the broadcast went out on (Cell Broadcast, app, sirens) */
+  channels?: string[];
 }
 
 // ---- Blackout zone -----------------------------------------
@@ -188,4 +241,82 @@ export interface BlackoutZone {
   polygon: LatLng[];
   populationEst: number;
   since: number;
+}
+
+// ---- Black spot: immobile people who can't reach a hub -------
+export type BlackSpotKind = "care-home" | "hospital" | "dialysis" | "station" | "other";
+
+/** A location whose people CANNOT walk to a care hub (care home,
+    hospital, dialysis practice) — patrol buses must come to THEM. */
+export interface BlackSpot {
+  id: string;
+  name: string;
+  kind: BlackSpotKind;
+  pos: LatLng;
+  /** last time a patrol bus checked in here */
+  lastVisit?: number;
+}
+
+// ---- Incident case (human-in-the-loop command workflow) ------
+/** An incoming report lands in the command inbox — a HUMAN turns it
+    into a case and works the checklist; nothing dispatches itself. */
+export interface IncomingReport {
+  id: string;
+  title: string;
+  message: string;
+  severity: Status;
+  pos?: LatLng;
+  scenarioId?: string;
+  zoneId?: string;
+  createdAt: number;
+  caseId?: string; // set once a case was created from it
+}
+
+export interface CaseStep {
+  key: string; // checklist key, see CASE_CHECKLIST
+  done: boolean;
+  doneAt?: number;
+}
+
+export interface IncidentCase {
+  id: string;
+  title: string;
+  status: "open" | "closed";
+  createdAt: number;
+  reportId: string;
+  scenarioId?: string;
+  zoneId?: string;
+  steps: CaseStep[];
+}
+
+// ---- Simulation scenario ------------------------------------
+export type ScenarioKind =
+  | "blackout"
+  | "earthquake"
+  | "flood"
+  | "attack-grid"
+  | "attack-drone";
+
+/** A running (or paused) crisis simulation. Every asset it spawned is
+    tracked by id so the scenario can be switched off — and back on —
+    without leaving zones or care points behind. */
+export interface Scenario {
+  id: string;
+  kind: ScenarioKind;
+  name: string;
+  active: boolean;
+  pos: LatLng; // epicentre / origin
+  startedAt: number;
+  zoneIds: string[];
+  carePointIds: string[];
+  substationIds: string[]; // failed by this scenario -> restored on toggle-off
+  lighthouseIds: string[]; // volunteer citizen spaces the sim spawned
+  /** assets parked while the scenario is switched off */
+  frozen?: {
+    zones: BlackoutZone[];
+    carePoints: CarePoint[];
+    lighthouses: Lighthouse[];
+    /** synthetic neighbourhood households spawned by the scenario */
+    citizens?: Citizen[];
+  } | null;
 }

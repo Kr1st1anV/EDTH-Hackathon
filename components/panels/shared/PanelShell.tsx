@@ -1,37 +1,28 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
 
-export function PanelHeader({
-  title,
-  sub,
-  icon,
-  right,
-}: {
-  title: string;
-  sub?: string;
-  icon?: ReactNode;
-  right?: ReactNode;
-}) {
+export function PanelHeader({ title, sub, icon, right, greeting }: { title?: string; sub?: string; icon?: ReactNode; right?: ReactNode; greeting?: string }) {
   return (
-    <div className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-bg px-4 py-3">
-      <div className="flex items-center gap-2.5">
-        {icon}
-        <div className="leading-tight">
-          <div className="text-base font-semibold text-fg">{title}</div>
-          {sub && <div className="text-[11px] text-dim">{sub}</div>}
+    <div className="shrink-0 px-6 pb-4 pt-6">
+      {greeting ? (
+        <div className="text-center">
+          <div className="dashboard-greeting">{greeting}</div>
+          {sub && <div className="dashboard-sub">{sub}</div>}
         </div>
-      </div>
-      {right}
+      ) : (
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[15px] font-medium tracking-tight text-fg">{title}</div>
+            {sub && <div className="mt-1 text-[12px] font-light text-dim">{sub}</div>}
+          </div>
+          {right}
+        </div>
+      )}
     </div>
   );
 }
 
-export function PanelBody({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cn("scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4", className)}>
-      {children}
-    </div>
-  );
+export function PanelBody({ children }: { children: ReactNode }) {
+  return <div className="scroll-thin min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-8 fade-up">{children}</div>;
 }

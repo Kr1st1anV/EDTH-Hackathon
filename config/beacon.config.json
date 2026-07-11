@@ -1,0 +1,36 @@
+{
+  "region": "Berlin",
+  "locale": "de",
+  "transitProvider": "vbb",
+  "emergencyNumbers": {
+    "fire": "112",
+    "police": "110",
+    "civil": "115",
+    "medical": "116117"
+  },
+  "bbkConstants": {
+    "catchmentKm": 3.5,
+    "residentsPerLighthouse": 6500,
+    "assistanceRate": 0.01,
+    "waterLitersPerDay": 2,
+    "caloriesPerDay": 2000,
+    "registrationRate": 0.06
+  },
+  "integrations": {
+    "alerting": "nina",
+    "shelterRegistry": "local",
+    "transitRadar": "https://v6.bvg.transport.rest/radar",
+    "osrm": "https://router.project-osrm.org",
+    "ninaFeed": ""
+  },
+  "offline": {
+    "packVersion": 1,
+    "preloadRegions": ["Berlin"],
+    "edgeMode": false
+  },
+  "commander": {
+    "autoAssistDefault": false,
+    "requireApprovalForDispatch": true,
+    "auditRetentionDays": 365
+  }
+}

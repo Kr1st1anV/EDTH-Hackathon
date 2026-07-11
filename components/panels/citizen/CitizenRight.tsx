@@ -3,10 +3,10 @@
 import { useRef, useState } from "react";
 import { useAppStore } from "@/store/useAppStore";
 import { PanelHeader, PanelBody } from "@/components/panels/shared/PanelShell";
-import CommentsPanel from "@/components/panels/shared/CommentsPanel";
-import { Card, Btn, Meter } from "@/components/ui/primitives";
+import { Card, SectionTitle, Btn, Meter } from "@/components/ui/primitives";
 import { CATEGORY_META } from "@/lib/status";
 import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import type { SupplyItem, SupplyCategory, Urgency, Status } from "@/lib/types";
 import {
   Camera,
@@ -17,8 +17,11 @@ import {
   X,
   Check,
   Package,
+  ListChecks,
   RotateCcw,
   ChevronDown,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 
 export default function CitizenRight() {
@@ -34,6 +37,7 @@ export default function CitizenRight() {
   const addLighthouse = useAppStore((s) => s.addLighthouse);
   const addDemand = useAppStore((s) => s.addDemand);
   const clearMyDemand = useAppStore((s) => s.clearMyDemand);
+  // primitive selector (a filtered array would re-create on every snapshot)
   const myOpenCount = useAppStore((s) =>
     s.demand.reduce(
       (n, d) => (!d.resolved && d.citizenId === s.currentCitizenId ? n + (d.count ?? 1) : n),
@@ -46,15 +50,19 @@ export default function CitizenRight() {
   const safeStatus: Status = safe < 1 ? "crit" : safe < 3 ? "warn" : "ok";
 
   const fileRef = useRef<HTMLInputElement>(null);
+  const [suppliesOpen, setSuppliesOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
-  const [suppliesOpen, setSuppliesOpen] = useState(false);
+  const [advice, setAdvice] = useState<string | null>(null);
+  const [adviceLoading, setAdviceLoading] = useState(false);
 
+  // ---- photo -> AI inventory ----
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setScanning(true);
     setSummary(null);
+    setAdvice(null);
     try {
       const dataUrl: string = await new Promise((res, rej) => {
         const r = new FileReader();
@@ -72,7 +80,6 @@ export default function CitizenRight() {
       const items: SupplyItem[] = data.items ?? [];
       setCitizenInventory(me.id, items, data.safeDays ?? null);
       setSummary(data.summary ?? null);
-      setSuppliesOpen(true);
     } catch {
       setSummary(t("sup.scanFail"));
     } finally {
@@ -81,10 +88,26 @@ export default function CitizenRight() {
     }
   }
 
+  async function getAdvice() {
+    setAdviceLoading(true);
+    try {
+      const res = await fetch("/api/recommend", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ inventory: me.inventory, householdSize: me.householdSize, safeDays: me.safeDays, lang }),
+      });
+      const data = await res.json();
+      setAdvice(data.text);
+    } finally {
+      setAdviceLoading(false);
+    }
+  }
+
   return (
     <>
-      <PanelHeader title={t("cit.helpNow")} icon={<HandHelping className="h-4 w-4 text-muted" />} />
-      <PanelBody className="citizen-panel">
+      <PanelHeader title={t("ask.title")} sub={t("ask.sub")} icon={<HandHelping className="h-4 w-4 text-muted" />} />
+      <PanelBody>
+        {/* HELP ASK — the phone app's primary action, big tap targets */}
         <AskSupply
           openCount={myOpenCount}
           onAskHere={(category, label, urgency) =>
@@ -92,87 +115,164 @@ export default function CitizenRight() {
           }
           onReset={() => clearMyDemand(me.id)}
         />
-        <CommentsPanel role="citizen" />
-        <button
-          type="button"
-          onClick={() => setSuppliesOpen((o) => !o)}
-          className="flex w-full items-center justify-between rounded-xl border border-line bg-panel px-4 py-3 text-sm font-medium text-muted"
-        >
-          <span className="flex items-center gap-2">
-            <Package className="h-4 w-4" />
-            {t("cit.suppliesOptional")}
-          </span>
-          <ChevronDown className={`h-4 w-4 transition-transform ${suppliesOpen ? "rotate-180" : ""}`} />
-        </button>
-        {suppliesOpen && (
-          <>
-            <Card>
-              <div className="text-[11px] uppercase tracking-wider text-dim">{t("sup.coveredFor")}</div>
-              <div
-                className="tabular mt-1 text-2xl font-semibold text-fg"
+
+
+        {/* MY SUPPLIES — collapsible, safe-days always visible in the header */}
+        <Card>
+          <button
+            onClick={() => setSuppliesOpen((o) => !o)}
+            className="flex w-full items-center justify-between"
+          >
+            <span className="flex items-center gap-2.5">
+              <span className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-bg2">
+                <Package className="h-4 w-4 text-muted" />
+              </span>
+              <span className="text-sm font-semibold text-fg">{t("sup.title")}</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span
+                className="tabular text-xs font-semibold text-fg"
                 style={safeStatus === "crit" ? { color: "#b91c1c" } : safeStatus === "warn" ? { color: "#b45309" } : undefined}
               >
-                {safe.toFixed(1)} <span className="text-sm font-normal text-muted">{t("sup.days")}</span>
+                {safe.toFixed(1)} {t("sup.days")}
+              </span>
+              <ChevronDown
+                className={cn("h-4 w-4 text-dim transition-transform", suppliesOpen && "rotate-180")}
+              />
+            </span>
+          </button>
+          {suppliesOpen && (
+          <div className="mt-3 space-y-3">
+          <div>
+          <div className="text-[11px] uppercase tracking-wider text-dim">{t("sup.coveredFor")}</div>
+          <div
+            className="tabular mt-1 text-3xl font-semibold text-fg"
+            style={safeStatus === "crit" ? { color: "#b91c1c" } : safeStatus === "warn" ? { color: "#b45309" } : undefined}
+          >
+            {safe.toFixed(1)} <span className="text-base font-normal text-muted">{t("sup.days")}</span>
+          </div>
+          <div className="mt-2">
+            <Meter value={Math.min(safe, 10)} max={10} status={safeStatus} label={t("sup.vsTarget")} right={`${Math.round((safe / 10) * 100)}%`} />
+          </div>
+          {/* at-a-glance chips: what I actually have, without scrolling */}
+          {me.inventory.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {me.inventory.slice(0, 6).map((it, i) => {
+                const Icon = CATEGORY_META[it.category]?.icon ?? Package;
+                return (
+                  <span
+                    key={i}
+                    className="inline-flex items-center gap-1 rounded-md bg-elev px-2 py-1 text-[11px] tabular text-fg"
+                  >
+                    <Icon className="h-3 w-3 text-dim" /> {it.quantity} {it.unit}
+                  </span>
+                );
+              })}
+              {me.inventory.length > 6 && (
+                <span className="inline-flex items-center rounded-md bg-elev px-2 py-1 text-[11px] text-dim">
+                  +{me.inventory.length - 6}
+                </span>
+              )}
+            </div>
+          )}
+          {safe < 1 && (
+            <div className="mt-2 rounded-lg border border-crit/30 bg-critdim p-2 text-[11px] text-crit">
+              {t("sup.low")}
+            </div>
+          )}
+          </div>
+
+          <div className="border-t border-line pt-3">
+          <SectionTitle right={<span className="text-[11px] text-dim">{me.inventory.length}</span>}>
+            {t("sup.items")}
+          </SectionTitle>
+          <div className="mt-2 space-y-2">
+            {me.inventory.length === 0 && (
+              <div className="rounded-lg border border-dashed border-line py-6 text-center text-xs text-dim">
+                {t("sup.empty")}
               </div>
-              <Meter value={Math.min(safe, 10)} max={10} status={safeStatus} label={t("sup.vsTarget")} />
-            </Card>
-            <Card>
-              <div className="mt-2 space-y-2">
-                {me.inventory.length === 0 && (
-                  <div className="rounded-lg border border-dashed border-line py-4 text-center text-xs text-dim">
-                    {t("sup.empty")}
-                  </div>
-                )}
-                {me.inventory.map((it, i) => {
-                  const Icon = CATEGORY_META[it.category]?.icon ?? Package;
-                  return (
-                    <div key={i} className="flex items-center justify-between text-sm">
-                      <span className="flex items-center gap-2 text-fg">
-                        <Icon className="h-4 w-4 text-dim" />
-                        {it.label}
-                      </span>
-                      <span className="tabular text-muted">
-                        {it.quantity} {it.unit}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
-              <Btn className="mt-3 w-full" onClick={() => fileRef.current?.click()} disabled={scanning}>
-                {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
-                {scanning ? t("sup.scanning") : t("sup.scan")}
+            )}
+            {me.inventory.map((it, i) => {
+              const Icon = CATEGORY_META[it.category]?.icon ?? Package;
+              return (
+                <div key={i} className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2.5 text-fg">
+                    <Icon className="h-4 w-4 text-dim" />
+                    {it.label}
+                  </span>
+                  <span className="tabular text-muted">
+                    {it.quantity} {it.unit}
+                    {it.daysCoverage != null && (
+                      <span className="ml-2 text-dim">~{it.daysCoverage}d</span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+          <Btn variant="primary" className="mt-3 w-full" onClick={() => fileRef.current?.click()} disabled={scanning}>
+            {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+            {scanning ? t("sup.scanning") : t("sup.scan")}
+          </Btn>
+          <AddItem
+            onAdd={(item) =>
+              setCitizenInventory(me.id, [...me.inventory, item], me.safeDays)
+            }
+          />
+          {summary && (
+            <div className="mt-2 rounded-lg border border-line bg-bg2 p-2.5 text-xs leading-relaxed text-fg">
+              {summary}
+            </div>
+          )}
+          {me.inventory.length > 0 && (
+            <>
+              <Btn className="mt-2 w-full" onClick={getAdvice} disabled={adviceLoading}>
+                {adviceLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListChecks className="h-4 w-4 text-muted" />}
+                {t("sup.stockUp")}
               </Btn>
-              <AddItem onAdd={(item) => setCitizenInventory(me.id, [...me.inventory, item], me.safeDays)} />
-              {summary && (
-                <div className="mt-2 rounded-lg border border-line bg-bg2 p-2.5 text-xs leading-relaxed text-fg">
-                  {summary}
+              {advice && (
+                <div className="mt-2 whitespace-pre-wrap rounded-lg border border-line bg-bg2 p-2.5 text-xs leading-relaxed text-fg">
+                  {advice}
                 </div>
               )}
-            </Card>
-            <CreateLighthouse
-              active={mapMode === "pick-lighthouse"}
-              pendingPoint={mapMode === "pick-lighthouse" ? null : pendingPoint}
-              onStart={() => setMapMode("pick-lighthouse")}
-              onDone={(name, services) => {
-                if (pendingPoint) {
-                  addLighthouse({
-                    name,
-                    type: "citizen",
-                    pos: pendingPoint,
-                    status: "ok",
-                    services,
-                    occupancy: 0,
-                    capacity: 15,
-                    createdBy: me.id,
-                  });
-                  setPendingPoint(null);
-                }
-              }}
-              onCancel={() => setPendingPoint(null)}
-            />
-          </>
-        )}
+            </>
+          )}
+          </div>
+          </div>
+          )}
+        </Card>
+
+        {/* HELP CREATE */}
+        <CreateLighthouse
+          active={mapMode === "pick-lighthouse"}
+          pendingPoint={mapMode === "pick-lighthouse" ? null : pendingPoint}
+          onStart={() => setMapMode("pick-lighthouse")}
+          onDone={(name, services) => {
+            if (pendingPoint) {
+              addLighthouse({
+                name,
+                type: "citizen",
+                pos: pendingPoint,
+                status: "ok",
+                services,
+                occupancy: 0,
+                capacity: 15,
+                createdBy: me.id,
+              });
+              setPendingPoint(null);
+            }
+          }}
+          onCancel={() => setPendingPoint(null)}
+        />
+
+        {/* free-text note straight to command — collapsed by default */}
+        <NoteToCommand
+          onSend={(text) =>
+            addDemand({ pos: me.pos, category: "other", label: text, urgency: "medium", citizenId: me.id })
+          }
+        />
       </PanelBody>
     </>
   );
@@ -223,7 +323,6 @@ function AddItem({ onAdd }: { onAdd: (item: SupplyItem) => void }) {
         {(Object.keys(CATEGORY_META) as SupplyCategory[]).map((c) => (
           <button
             key={c}
-            type="button"
             onClick={() => setCategory(c)}
             className={`rounded-md border px-2 py-1 text-xs ${category === c ? "border-fg bg-fg text-white" : "border-line bg-bg text-muted"}`}
           >
@@ -261,6 +360,8 @@ function CreateLighthouse({
   const t = useT();
   const [name, setName] = useState("");
   const [services, setServices] = useState<string[]>(["heat"]);
+
+  // when a point was picked, show the form
   const showForm = !!pendingPoint;
 
   return (
@@ -274,8 +375,9 @@ function CreateLighthouse({
           <div className="text-[11px] text-muted">{t("space.sub")}</div>
         </div>
       </div>
+
       {!active && !showForm && (
-        <Btn className="mt-3 w-full" onClick={onStart}>
+        <Btn variant="primary" className="mt-3 w-full" onClick={onStart}>
           <Plus className="h-4 w-4" /> {t("space.place")}
         </Btn>
       )}
@@ -284,6 +386,7 @@ function CreateLighthouse({
           {t("space.click")}
         </div>
       )}
+
       {showForm && (
         <div className="mt-3 space-y-2">
           <input
@@ -296,7 +399,6 @@ function CreateLighthouse({
             {ALL_SERVICES.map((s) => (
               <button
                 key={s}
-                type="button"
                 onClick={() => setServices((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))}
                 className={`rounded-md border px-2 py-1 text-xs ${services.includes(s) ? "border-fg bg-fg text-white" : "border-line bg-bg text-muted"}`}
               >
@@ -326,6 +428,8 @@ const ASK_OPTIONS: { category: SupplyCategory; key: string }[] = [
   { category: "medical", key: "ask.medical" },
 ];
 
+/** The phone app's core: pick what you need on big tiles, hit send.
+    No urgency jargon — medical is automatically treated as urgent. */
 function AskSupply({
   openCount,
   onAskHere,
@@ -340,47 +444,97 @@ function AskSupply({
   const [sent, setSent] = useState(false);
 
   return (
-    <Card className="citizen-hero-card border-ok/30 p-4">
-      <div className="text-center">
-        <div className="text-lg font-bold text-fg">{t("ask.title")}</div>
-      </div>
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <Card>
+      <div className="text-center text-base font-semibold text-fg">{t("ask.need")}</div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
         {ASK_OPTIONS.map((o, i) => {
           const Icon = CATEGORY_META[o.category].icon;
           return (
             <button
               key={o.key}
-              type="button"
               onClick={() => setSel(i)}
-              className={`citizen-chip flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-xs font-medium ${
-                sel === i ? "border-ok bg-okdim text-fg" : "border-line bg-bg text-muted"
-              }`}
+              className={cn(
+                "flex flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-xs font-medium transition-colors",
+                sel === i ? "border-fg bg-fg text-white" : "border-line bg-bg text-muted hover:bg-bg2",
+              )}
             >
-              <Icon className="h-5 w-5" />
-              {t(o.key)}
+              <Icon className="h-5 w-5" /> {t(o.key)}
             </button>
           );
         })}
       </div>
       <Btn
         variant="primary"
-        className="citizen-cta mt-4 w-full py-4 text-base"
+        className="mt-3 w-full py-2.5"
         onClick={() => {
-          onAskHere(ASK_OPTIONS[sel].category, t(ASK_OPTIONS[sel].key), "high");
+          const o = ASK_OPTIONS[sel];
+          onAskHere(o.category, t(o.key), o.category === "medical" ? "high" : "medium");
           setSent(true);
           setTimeout(() => setSent(false), 2500);
         }}
       >
-        {sent && <Check className="h-5 w-5" />}
-        {sent ? t("ask.sentConfirm") : t("ask.send")}
+        {sent && <Check className="h-4 w-4" />}
+        {sent ? t("ask.sent") : t("ask.send")}
       </Btn>
       {openCount > 0 && (
-        <div className="mt-3 flex items-center justify-between text-xs text-muted">
+        <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
           <span>{t("ask.mine", { n: openCount })}</span>
-          <button type="button" onClick={onReset} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 font-medium">
+          <button
+            onClick={onReset}
+            className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 font-medium text-muted transition-colors hover:bg-elev hover:text-fg"
+          >
             <RotateCcw className="h-3 w-3" /> {t("ask.reset")}
           </button>
         </div>
+      )}
+    </Card>
+  );
+}
+
+/** Free-text note to command ("3rd floor, 2 elderly, need insulin"). */
+function NoteToCommand({ onSend }: { onSend: (text: string) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [sent, setSent] = useState(false);
+  return (
+    <Card>
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between">
+        <span className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg border border-line bg-bg2">
+            <MessageSquare className="h-4 w-4 text-muted" />
+          </span>
+          <span className="text-left">
+            <span className="block text-sm font-semibold text-fg">{t("note.title")}</span>
+            <span className="block text-[11px] text-muted">{t("note.sub")}</span>
+          </span>
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-dim transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+      <>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={3}
+        placeholder={t("note.placeholder")}
+        className="mt-3 w-full resize-none rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none placeholder:text-dim focus:border-fg/40"
+      />
+      <Btn
+        variant="primary"
+        className="mt-2 w-full"
+        disabled={!text.trim()}
+        onClick={() => {
+          onSend(text.trim().slice(0, 120));
+          setText("");
+          setSent(true);
+          setTimeout(() => setSent(false), 2500);
+        }}
+      >
+        {sent ? <Check className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+        {sent ? t("ask.sent") : t("note.send")}
+      </Btn>
+      </>
       )}
     </Card>
   );

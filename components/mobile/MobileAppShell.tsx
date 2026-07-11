@@ -1,28 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useAppStore } from "@/store/useAppStore";
+import { useState } from "react";
 import MapPanel from "@/components/map/MapPanel";
 import MapOverlay from "@/components/map/MapOverlay";
 import AppHeader from "./AppHeader";
-import AppTabBar, { type AppTab } from "./AppTabBar";
+import AppTabBar, { type CitizenTab } from "./AppTabBar";
 import CitizenMobileHome from "./CitizenMobileHome";
-import DriverMobileHome from "./DriverMobileHome";
 
 export default function MobileAppShell() {
-  const role = useAppStore((s) => s.role);
-  const setRole = useAppStore((s) => s.setRole);
-  const [tab, setTab] = useState<AppTab>("map");
-
-  useEffect(() => {
-    if (role === "government") setRole("citizen");
-  }, [role, setRole]);
-
-  useEffect(() => {
-    setTab("map");
-  }, [role]);
-
-  const viewRole = role === "driver" ? "driver" : "citizen";
+  const [tab, setTab] = useState<CitizenTab>("map");
 
   if (tab === "map") {
     return (
@@ -40,14 +26,7 @@ export default function MobileAppShell() {
     <div className="app-shell">
       <AppHeader />
       <main className="app-scroll flex-1 overflow-y-auto overscroll-contain">
-        {viewRole === "driver" ? (
-          <DriverMobileHome section={tab === "controls" ? "controls" : "mission"} />
-        ) : (
-          <CitizenMobileHome
-            section={tab === "near" ? "near" : "help"}
-            onShowMap={() => setTab("map")}
-          />
-        )}
+        <CitizenMobileHome section={tab === "near" ? "near" : "help"} onShowMap={() => setTab("map")} />
       </main>
       <AppTabBar active={tab} onChange={setTab} />
     </div>

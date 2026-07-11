@@ -5,9 +5,13 @@ import { useAppStore } from "@/store/useAppStore";
 import type { SiteProposal } from "@/store/useAppStore";
 import { PanelHeader, PanelBody } from "@/components/panels/shared/PanelShell";
 import DetailView from "@/components/panels/shared/DetailView";
-import CommentsPanel from "@/components/panels/shared/CommentsPanel";
+import CaseRecipe from "@/components/panels/government/CaseRecipe";
+import CommanderGuide from "@/components/panels/government/CommanderGuide";
+import AIBriefPanel from "@/components/panels/shared/AIBriefPanel";
+import OfflinePackCard from "@/components/panels/shared/OfflinePackCard";
+import AuditPanel from "@/components/panels/government/AuditPanel";
 import { Card, SectionTitle, Btn, StatusDot } from "@/components/ui/primitives";
-import { timeAgo } from "@/lib/utils";
+import { timeAgo, cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 import type { Status, BlackoutZone, LatLng } from "@/lib/types";
 import {
@@ -27,6 +31,8 @@ import {
   Route,
   Share2,
   CirclePlus,
+  BookOpen,
+  Download,
 } from "lucide-react";
 
 type AIState = { loading: boolean; text: string | null; error: string | null };
@@ -92,47 +98,9 @@ function AICard({
 }
 
 /** Approve a proposal: lighthouses become official lighthouses, containers
-    become real Conterbase units. */
+    become real Conterbase units (shared store action). */
 function useApproveProposal() {
-  const addLighthouse = useAppStore((s) => s.addLighthouse);
-  const addContainer = useAppStore((s) => s.addContainer);
-  const removeProposal = useAppStore((s) => s.removeProposal);
-  const requestFlyTo = useAppStore((s) => s.requestFlyTo);
-
-  return (id: string) => {
-    const p = useAppStore.getState().proposals.find((x) => x.id === id);
-    if (!p) return;
-    if (p.kind === "container") {
-      const big = p.model === "C8 Max";
-      addContainer({
-        name: p.name,
-        model: p.model ?? "C2 Smart",
-        pos: p.pos,
-        status: "ok",
-        chargingLockers: { total: big ? 120 : 40, inUse: 0 },
-        satcom: true,
-        signage: true,
-        powerOutputKw: big ? 20 : 3,
-        batteryKwh: big ? 15 : 5,
-        services: big ? ["charging", "power", "info", "light", "weather"] : ["charging", "info", "light"],
-      });
-    } else {
-      addLighthouse({
-        name: p.name,
-        type: "official",
-        pos: p.pos,
-        status: "ok",
-        services: ["info", "medical", "heat", "charging"],
-        occupancy: 0,
-        capacity: 100,
-        note: `Opened from AI proposal. ${p.reason}`,
-        accessible: true,
-        catchmentResidents: 6000,
-      });
-    }
-    removeProposal(id);
-    requestFlyTo(p.pos, 14);
-  };
+  return useAppStore((s) => s.approveProposal);
 }
 
 /** Create a demand-based care point by clicking the map. The dispatcher
@@ -268,10 +236,15 @@ function DispatchFeed() {
 function OpenSystemCard() {
   const t = useT();
   const rows: { name: string; detail: string; live: boolean }[] = [
-    { name: "VBB/BVG Radar", detail: "v6.bvg.transport.rest", live: true },
+    { name: "Ingest API (Sensoren/SCADA)", detail: "POST /api/ingest", live: true },
+    { name: "ÖPNV-Radar (DB/VBB/BVG)", detail: "transport.rest", live: true },
+    { name: "OSM Overpass (POI/Gebiete)", detail: "overpass-api.de", live: true },
     { name: "OSRM Routing", detail: "router.project-osrm.org", live: true },
     { name: "Nominatim Geocoding", detail: "nominatim.openstreetmap.org", live: true },
     { name: "OpenAI Planning", detail: "api.openai.com", live: true },
+    { name: "NINA / MoWaS", detail: "GET /api/alerts/nina", live: true },
+    { name: "Region Pack (Offline)", detail: "POST /api/region-pack", live: true },
+    { name: "Audit Log", detail: "GET /api/audit", live: true },
     { name: "GTFS-RT · DB · SMS-CB", detail: t("open.planned"), live: false },
   ];
   return (
@@ -307,6 +280,7 @@ function OpenSystemCard() {
 function ProposalList() {
   const proposals = useAppStore((s) => s.proposals);
   const removeProposal = useAppStore((s) => s.removeProposal);
+  const dismissProposal = useAppStore((s) => s.dismissProposal);
   const requestFlyTo = useAppStore((s) => s.requestFlyTo);
   const addCarePoint = useAppStore((s) => s.addCarePoint);
   const t = useT();
@@ -328,7 +302,7 @@ function ProposalList() {
       </SectionTitle>
       <div className="mt-2 space-y-2">
         {proposals.map((p) => (
-          <div key={p.id} className="rounded-lg border border-line bg-panel p-2.5">
+          <div key={p.id} className="surface-card p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-fg">
@@ -355,10 +329,10 @@ function ProposalList() {
             </div>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               <Btn variant="primary" className="px-2 py-1.5 text-xs" onClick={() => approve(p.id)}>
-                <Check className="h-3.5 w-3.5" /> Approve
+                <Check className="h-3.5 w-3.5" /> {t("prop.approve")}
               </Btn>
-              <Btn className="px-2 py-1.5 text-xs" onClick={() => removeProposal(p.id)}>
-                <X className="h-3.5 w-3.5" /> Dismiss
+              <Btn className="px-2 py-1.5 text-xs" onClick={() => dismissProposal(p.id)}>
+                <X className="h-3.5 w-3.5" /> {t("prop.dismiss")}
               </Btn>
               {p.kind === "lighthouse" && (
                 <Btn
@@ -686,6 +660,65 @@ const SEVERITY_STYLE: Record<Status, string> = {
   ok: "border-fg bg-fg text-white",
 };
 
+/** Quiet ops journal (Einsatztagebuch): collapsed one-liner at the very
+    bottom — timestamped record of every command decision, exportable. */
+function JournalCard() {
+  const t = useT();
+  const journal = useAppStore((s) => s.journal);
+  const [open, setOpen] = useState(false);
+
+  function exportJournal() {
+    const lines = [...journal]
+      .reverse()
+      .map((j) => `${new Date(j.ts).toLocaleString("de-DE")}  ${j.text}`)
+      .join("\n");
+    const blob = new Blob([lines || t("journal.empty")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `beacon-einsatztagebuch-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="rounded-lg border border-line bg-panel px-3 py-2">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between text-[11px] text-dim hover:text-muted"
+      >
+        <span className="flex items-center gap-1.5">
+          <BookOpen className="h-3.5 w-3.5" /> {t("journal.title")}
+        </span>
+        <span className="tabular">{journal.length}</span>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-1 border-t border-line pt-2">
+          <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+            {journal.length === 0 && (
+              <div className="py-2 text-center text-[11px] text-dim">{t("journal.empty")}</div>
+            )}
+            {journal.map((j) => (
+              <div key={j.id} className="flex items-start gap-2 text-[11px] leading-relaxed">
+                <span className="tabular shrink-0 text-dim">
+                  {new Date(j.ts).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
+                </span>
+                <span className="min-w-0 text-muted">{j.text}</span>
+              </div>
+            ))}
+          </div>
+          <button
+            onClick={exportJournal}
+            className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted hover:bg-elev hover:text-fg"
+          >
+            <Download className="h-3 w-3" /> {t("journal.export")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BroadcastForm() {
   const t = useT();
   const addAlert = useAppStore((s) => s.addAlert);
@@ -700,6 +733,10 @@ function BroadcastForm() {
   const [message, setMessage] = useState("");
   const [areaId, setAreaId] = useState(""); // "" = none | zone id | "draw"
   const [sent, setSent] = useState(false);
+  // warning channels (Cell Broadcast reaches every phone in the cell,
+  // no app needed — the lesson from the Berlin blackout warnings)
+  const CHANNELS = ["Cell Broadcast", "App-Push", t("bc.sirens")];
+  const [channels, setChannels] = useState<string[]>(CHANNELS.slice(0, 2));
 
   const sevs: Status[] = ["info", "warn", "crit"];
   const drawing = mapMode === "draw-alert-area";
@@ -731,6 +768,7 @@ function BroadcastForm() {
       zone: area?.name ?? "Stadtweit",
       audience: "all",
       area,
+      channels,
     });
     if (area) {
       const c: LatLng = [
@@ -808,6 +846,27 @@ function BroadcastForm() {
             {t("bc.drawing", { n: draft.length })}
           </div>
         )}
+        {/* warning channels: Cell Broadcast simulation (MoWaS-style) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-dim">{t("bc.channels")}</span>
+          {CHANNELS.map((c) => (
+            <button
+              key={c}
+              onClick={() =>
+                setChannels((cur) =>
+                  cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c],
+                )
+              }
+              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                channels.includes(c)
+                  ? "border-fg bg-fg text-white"
+                  : "border-line bg-bg text-muted hover:bg-bg2"
+              }`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
         <Btn variant="primary" className="w-full" onClick={send}>
           {sent ? <Check className="h-4 w-4" /> : <Radio className="h-4 w-4" />}
           {sent ? "Broadcast sent" : "Push to all citizens"}
@@ -817,11 +876,64 @@ function BroadcastForm() {
   );
 }
 
-export default function GovRight() {
-  const selection = useAppStore((s) => s.selection);
+/** Tab 2 — every manual command tool from before, always available:
+    broadcast, care points, blackout editor, AI decision support, the
+    open-integrations story and the ops journal. */
+function ActionsTab() {
   const buses = useAppStore((s) => s.buses);
   const citizens = useAppStore((s) => s.citizens);
   const demand = useAppStore((s) => s.demand);
+
+  return (
+    <>
+      <CommanderGuide />
+      <OfflinePackCard />
+      <AIBriefPanel audience="command" />
+      <BroadcastForm />
+
+      <CarePointCard />
+
+      <DispatchFeed />
+
+      <BlackoutCard />
+
+      <ProposalList />
+
+      <SectionTitle right={<span className="text-[11px] text-dim">AI-assisted</span>}>
+        Decision support
+      </SectionTitle>
+
+      <AICard
+        title="Optimise bus loadout"
+        desc="Match each unit's cargo to the real supply gaps reported across its sector."
+        icon={<Package className="h-4 w-4" />}
+        endpoint="/api/loadout"
+        cta="Generate loadout plan"
+        buildBody={() => ({
+          buses: buses.map((b) => ({ callsign: b.callsign, zone: b.assignedZone, loadout: b.loadout })),
+          demand: demand.filter((d) => !d.resolved).map((d) => ({ category: d.category, label: d.label, urgency: d.urgency })),
+          citizens: citizens.map((c) => ({ safeDays: c.safeDays, vulnerable: c.vulnerable, inventory: c.inventory })),
+        })}
+      />
+
+      <ProposeSitesCard />
+
+      <OpenSystemCard />
+
+      <AuditPanel />
+
+      <JournalCard />
+    </>
+  );
+}
+
+export default function GovRight() {
+  const t = useT();
+  const selection = useAppStore((s) => s.selection);
+  const cases = useAppStore((s) => s.cases);
+  const activeCaseId = useAppStore((s) => s.activeCaseId);
+  const activeCase = cases.find((c) => c.id === activeCaseId && c.status === "open");
+  const [tab, setTab] = useState<"case" | "actions">("case");
 
   if (selection) {
     return (
@@ -838,42 +950,47 @@ export default function GovRight() {
     <>
       <PanelHeader
         title="Command Actions"
-        sub="dispatch · broadcast · planning"
+        sub={tab === "case" ? t("right.recipe") : "dispatch · broadcast · planning"}
         icon={<Radio className="h-4 w-4 text-muted" />}
       />
+      {/* every menu from before is still here — just sorted into two tabs */}
+      <div className="flex gap-2 px-6 pb-4">
+        {(
+          [
+            { key: "case", label: t("right.tabCase") },
+            { key: "actions", label: t("right.tabActions") },
+          ] as const
+        ).map(({ key, label }) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={cn(
+              "flex-1 rounded-full border py-2 text-[11px] font-medium transition-colors",
+              tab === key ? "border-line2 text-fg" : "border-transparent text-dim hover:text-muted",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <PanelBody>
-        <CommentsPanel role="government" />
-
-        <BroadcastForm />
-
-        <CarePointCard />
-
-        <DispatchFeed />
-
-        <BlackoutCard />
-
-        <ProposalList />
-
-        <SectionTitle right={<span className="text-[11px] text-dim">AI-assisted</span>}>
-          Decision support
-        </SectionTitle>
-
-        <AICard
-          title="Optimise bus loadout"
-          desc="Match each unit's cargo to the real supply gaps reported across its sector."
-          icon={<Package className="h-4 w-4" />}
-          endpoint="/api/loadout"
-          cta="Generate loadout plan"
-          buildBody={() => ({
-            buses: buses.map((b) => ({ callsign: b.callsign, zone: b.assignedZone, loadout: b.loadout })),
-            demand: demand.filter((d) => !d.resolved).map((d) => ({ category: d.category, label: d.label, urgency: d.urgency })),
-            citizens: citizens.map((c) => ({ safeDays: c.safeDays, vulnerable: c.vulnerable, inventory: c.inventory })),
-          })}
-        />
-
-        <ProposeSitesCard />
-
-        <OpenSystemCard />
+        {tab === "actions" ? (
+          <ActionsTab />
+        ) : activeCase ? (
+          <>
+            <CaseRecipe c={activeCase} />
+            <ProposalList />
+            <DispatchFeed />
+            <JournalCard />
+          </>
+        ) : (
+          <>
+            <div className="rounded-2xl bg-elev/50 py-8 text-center text-[13px] text-dim">
+              {t("right.noCase")}
+            </div>
+            <JournalCard />
+          </>
+        )}
       </PanelBody>
     </>
   );

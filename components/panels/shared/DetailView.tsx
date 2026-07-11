@@ -45,7 +45,38 @@ import {
   X,
   Flame,
   CircleDot,
+  Move,
+  Trash2,
 } from "lucide-react";
+
+/** Command-only: reposition a container / care point by clicking the map. */
+function MoveBtn({ kind, id }: { kind: "container" | "carepoint"; id: string }) {
+  const role = useAppStore((s) => s.role);
+  const startMove = useAppStore((s) => s.startMove);
+  const t = useT();
+  if (role !== "government") return null;
+  return (
+    <Btn variant="default" className="w-full" onClick={() => startMove({ kind, id })}>
+      <Move className="h-4 w-4" /> {t("move.asset")}
+    </Btn>
+  );
+}
+
+/** Command-only: dissolve a care point (assigned buses return to standby). */
+function DeleteCarePointBtn({ id }: { id: string }) {
+  const role = useAppStore((s) => s.role);
+  const removeCarePoint = useAppStore((s) => s.removeCarePoint);
+  const t = useT();
+  if (role !== "government") return null;
+  return (
+    <button
+      onClick={() => removeCarePoint(id)}
+      className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-crit/40 bg-critdim px-3 py-2 text-sm font-medium text-crit transition-colors hover:bg-crit hover:text-white"
+    >
+      <Trash2 className="h-4 w-4" /> {t("cp.delete")}
+    </button>
+  );
+}
 
 function NavigateLink({ pos }: { pos: LatLng }) {
   return (
@@ -97,7 +128,6 @@ function Row({ icon: Icon, label, value }: { icon: typeof Bus; label: string; va
 
 export default function DetailView() {
   const t = useT();
-  const role = useAppStore((s) => s.role);
   const selection = useAppStore((s) => s.selection);
   const select = useAppStore((s) => s.select);
   const buses = useAppStore((s) => s.buses);
@@ -126,30 +156,6 @@ export default function DetailView() {
   if (selection.kind === "bus") {
     const b = buses.find((x) => x.id === selection.id);
     if (!b) return null;
-
-    if (role === "citizen") {
-      const me = citizens.find((c) => c.id === useAppStore.getState().currentCitizenId) ?? citizens[0];
-      const km = me ? distanceKm(b.pos, me.pos) : 0;
-      const walkMin = Math.max(1, Math.round((km / 4.5) * 60));
-      return (
-        <div>
-          {header(b.callsign, t("place.bus"))}
-          <div className="space-y-3">
-            <Card className="p-4 text-center">
-              <div className="tabular text-3xl font-bold text-fg">{walkMin}</div>
-              <div className="text-sm text-muted">{t("cit.walkLabel")}</div>
-              <Pill status={BUS_STATUS[b.status].status} className="mt-3">
-                <StatusDot status={BUS_STATUS[b.status].status} />
-                {t(`bus.${b.status}`)}
-              </Pill>
-            </Card>
-            <GuideMeBtn name={b.callsign} pos={b.pos} />
-            <NavigateLink pos={b.pos} />
-          </div>
-        </div>
-      );
-    }
-
     return (
       <div>
         {header(b.callsign, "Mobile care unit")}
@@ -298,6 +304,8 @@ export default function DetailView() {
             </Btn>
             <NavigateLink pos={c.pos} />
           </div>
+          <MoveBtn kind="carepoint" id={c.id} />
+          <DeleteCarePointBtn id={c.id} />
           <GuideMeBtn name={c.name} pos={c.pos} />
         </div>
       </div>
@@ -307,30 +315,6 @@ export default function DetailView() {
   if (selection.kind === "lighthouse") {
     const lh = lighthouses.find((x) => x.id === selection.id);
     if (!lh) return null;
-    const linkedBuses = buses.filter(
-      (b) => b.assignedLighthouseId === lh.id || b.patrol?.includes(lh.id),
-    );
-
-    if (role === "citizen") {
-      const me = citizens.find((c) => c.id === useAppStore.getState().currentCitizenId) ?? citizens[0];
-      const km = me ? distanceKm(lh.pos, me.pos) : 0;
-      const walkMin = Math.max(1, Math.round((km / 4.5) * 60));
-      return (
-        <div>
-          {header(lh.name, lh.type === "shelter" ? t("place.shelter") : t("place.official"))}
-          <div className="space-y-3">
-            <Card className="p-4 text-center">
-              <div className="tabular text-3xl font-bold text-fg">{walkMin}</div>
-              <div className="text-sm text-muted">{t("cit.walkLabel")}</div>
-              <div className="mt-2 text-xs text-muted">{lh.services.slice(0, 4).join(" · ")}</div>
-            </Card>
-            <GuideMeBtn name={lh.name} pos={lh.pos} />
-            <NavigateLink pos={lh.pos} />
-          </div>
-        </div>
-      );
-    }
-
     return (
       <div>
         {header(
@@ -414,27 +398,6 @@ export default function DetailView() {
             </Card>
           )}
 
-          {linkedBuses.length > 0 && (
-            <Card>
-              <SectionTitle>{t("radio.busesAtSite")}</SectionTitle>
-              <div className="mt-2 space-y-1.5">
-                {linkedBuses.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => select({ kind: "bus", id: b.id })}
-                    className="flex w-full items-center justify-between rounded-lg border border-line bg-bg px-2.5 py-2 text-sm hover:bg-bg2"
-                  >
-                    <span className="flex items-center gap-2 text-fg">
-                      <Bus className="h-4 w-4 text-dim" /> {b.callsign}
-                    </span>
-                    <Pill status={BUS_STATUS[b.status].status}>{t(`bus.${b.status}`)}</Pill>
-                  </button>
-                ))}
-              </div>
-            </Card>
-          )}
-
           <div className="grid grid-cols-2 gap-2">
             <Btn variant="default" onClick={() => requestFlyTo(lh.pos, 16)}>
               {lh.type === "shelter" ? "Center on shelter" : "Center on lighthouse"}
@@ -501,6 +464,7 @@ export default function DetailView() {
             </Btn>
             <NavigateLink pos={c.pos} />
           </div>
+          <MoveBtn kind="container" id={c.id} />
           <GuideMeBtn name={c.name} pos={c.pos} />
         </div>
       </div>

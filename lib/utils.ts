@@ -32,6 +32,19 @@ export function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
+/** Ray-casting point-in-polygon test on [lat, lng] coordinates. */
+export function pointInPolygon(p: [number, number], poly: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i];
+    const [yj, xj] = poly[j];
+    if (yi > p[0] !== yj > p[0] && p[1] < ((xj - xi) * (p[0] - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /** Google Maps directions link to a [lat, lng] destination. */
 export function gmapsUrl(pos: [number, number]): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${pos[0]},${pos[1]}`;

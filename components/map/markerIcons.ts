@@ -161,29 +161,67 @@ export function demandHtml(color: string, count: number): string {
     </div>`;
 }
 
-/** Care point: white circled dot. Pulsing ring while open, amber ring while
-    being served, subtle check when served. Hubs are larger with a heat glyph. */
+/** Care point: unmistakably a HOUSE — blue badge with a white house glyph.
+    Pulsing ring says what's happening (red = waiting for a bus, amber =
+    being served); served points turn green. Hubs are bigger and carry a
+    flame dot (heated, networked bus camp). */
 export function carePointHtml(
   status: "open" | "being-served" | "served",
   isHub = false,
   scale = 1,
+  crew = 0,
+  ready = false,
 ): string {
-  const size = Math.round((isHub ? 40 : 28) * scale);
-  const inner = Math.round((isHub ? 26 : 17) * scale);
-  const ring = status === "open" ? "#b91c1c" : status === "being-served" ? "#b45309" : "#16a34a";
-  const glyph =
-    status === "served"
-      ? `<svg width="${Math.round(inner * 0.62)}" height="${Math.round(inner * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`
-      : isHub
-        ? `<svg width="${Math.round(inner * 0.66)}" height="${Math.round(inner * 0.66)}" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`
-        : `<span style="display:block;width:${Math.round(inner * 0.42)}px;height:${Math.round(inner * 0.42)}px;border-radius:50%;background:#18181b;"></span>`;
+  const size = Math.round((isHub ? 44 : 32) * scale);
+  const inner = Math.round((isHub ? 30 : 22) * scale);
+  const ring = status === "open" ? "#b91c1c" : "#b45309";
+  const bg = status === "served" ? "#16a34a" : "#2563eb";
+  // fully crewed hub: solid green "ready" ring instead of the pulsing
+  // alert ring, plus the crew counter — three buses standing, camp is live
+  const crewCap = isHub ? 3 : 2;
+  const counter =
+    isHub || crew > 0
+      ? `<span style="position:absolute;left:-4px;bottom:-3px;display:inline-flex;align-items:center;padding:1px 5px;border-radius:999px;background:${ready ? "#16a34a" : "#18181b"};border:1.4px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,.4);font:700 9px/1.4 system-ui;color:#ffffff;white-space:nowrap;">${crew}/${crewCap}</span>`
+      : "";
+  const house = `<svg width="${Math.round(inner * 0.68)}" height="${Math.round(inner * 0.68)}" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+  const flame = isHub
+    ? `<span style="position:absolute;right:-3px;top:-3px;display:grid;place-items:center;width:${Math.round(size * 0.4)}px;height:${Math.round(size * 0.4)}px;border-radius:50%;background:#b45309;border:1.6px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,.4);"><svg width="${Math.round(size * 0.24)}" height="${Math.round(size * 0.24)}" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span>`
+    : "";
+  const ringHtml = ready
+    ? `<span style="position:absolute;width:${size - 4}px;height:${size - 4}px;border-radius:50%;border:2.4px solid #16a34a;"></span>`
+    : status !== "served"
+      ? `<span class="ping-ring" style="position:absolute;width:${size - 4}px;height:${size - 4}px;border-radius:50%;border:2.2px solid ${ring};"></span>`
+      : "";
   return `
     <div style="position:relative;display:grid;place-items:center;width:${size}px;height:${size}px;">
-      ${status !== "served" ? `<span class="ping-ring" style="position:absolute;width:${size - 4}px;height:${size - 4}px;border-radius:50%;border:2px solid ${ring};"></span>` : ""}
-      <span style="display:grid;place-items:center;width:${inner}px;height:${inner}px;border-radius:50%;background:#ffffff;border:2px solid ${status === "served" ? "#16a34a" : "#18181b"};box-shadow:0 1px 4px rgba(0,0,0,.4);">
-        ${glyph}
+      ${ringHtml}
+      <span style="position:relative;display:grid;place-items:center;width:${inner}px;height:${inner}px;border-radius:${Math.round(inner * 0.3)}px;background:${bg};border:2px solid #ffffff;box-shadow:0 1px 5px rgba(0,0,0,.45);">
+        ${house}
+        ${flame}
+        ${counter}
       </span>
     </div>`;
+}
+
+/** Black spot: immobile people (care home / hospital / dialysis) — the
+    patrol comes to THEM. Dark badge, red ring while a visit is overdue. */
+export function blackSpotSvg(kind: string, s = 26, overdue = false): string {
+  const glyph =
+    kind === "hospital"
+      ? `<path d="M12 6v12M6 12h12" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`
+      : kind === "dialysis"
+        ? `<path d="M12 4c3.5 4.2 5.5 6.9 5.5 9.5a5.5 5.5 0 1 1-11 0C6.5 10.9 8.5 8.2 12 4z" fill="#ffffff"/>`
+        : kind === "station"
+          ? `<text x="12" y="16.5" font-size="12" font-weight="800" fill="#ffffff" text-anchor="middle" font-family="system-ui,sans-serif">U</text>`
+          : `<path d="M3 18v-6a2 2 0 0 1 2-2h8a4 4 0 0 1 4 4v4M3 18h18M7 10V7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+  return `
+  <span style="position:relative;display:grid;place-items:center;width:${s}px;height:${s}px;">
+    ${overdue ? `<span class="ping-ring" style="position:absolute;width:${s - 2}px;height:${s - 2}px;border-radius:9px;border:2px solid #b91c1c;"></span>` : ""}
+    <svg width="${Math.round(s * 0.82)}" height="${Math.round(s * 0.82)}" viewBox="0 0 24 24" fill="none">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#334155" stroke="#ffffff" stroke-width="1.6"/>
+      ${glyph}
+    </svg>
+  </span>`;
 }
 
 /** Grid substation: small neutral square badge with a bolt (infrastructure layer). */
@@ -215,4 +253,48 @@ export function proposalRingSvg(s = 16): string {
     <circle cx="8" cy="8" r="6.5" stroke="#18181b" stroke-width="1.5" stroke-dasharray="3 2.5"/>
     <path d="M8 5.4 V10.6 M5.4 8 H10.6" stroke="#18181b" stroke-width="1.5" stroke-linecap="round"/>
   </svg>`;
+}
+
+/** "I am here": waving person on a white halo disc — marks the citizen's
+    own position after they place themselves on the map. */
+export function personWaveHtml(size = 40): string {
+  return `
+  <div style="position:relative;width:${size}px;height:${size}px;">
+    <span style="position:absolute;inset:0;border-radius:50%;background:#ffffff;border:2px solid ${CIVIL_BLUE};box-shadow:0 1px 6px rgba(0,0,0,.4);"></span>
+    <svg style="position:absolute;inset:0;" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none">
+      <circle cx="20" cy="11.5" r="4.4" fill="${CIVIL_BLUE}"/>
+      <path d="M20 16.5 V26.5 M20 19.5 L14.5 23.5 M20 26.5 L15.5 33.5 M20 26.5 L24.5 33.5"
+        stroke="${CIVIL_BLUE}" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M20 19.5 L26 14.5" stroke="${CIVIL_BLUE}" stroke-width="2.6" stroke-linecap="round">
+        <animateTransform attributeName="transform" type="rotate" values="0 20 19.5; 26 20 19.5; 0 20 19.5" dur="1.1s" repeatCount="indefinite"/>
+      </path>
+    </svg>
+  </div>`;
+}
+
+/** Critical-infrastructure badges: hospital (red cross), waterworks
+    (blue droplet), fuel station (dark pump). Own map layer, default off. */
+export function kritisBadgeSvg(kind: "hospital" | "water" | "fuel", s = 24): string {
+  const shell = (fill: string, glyph: string) => `
+  <svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none">
+    <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/>
+    ${glyph}
+  </svg>`;
+  if (kind === "hospital") {
+    return shell(
+      "#b91c1c",
+      `<path d="M12 6.5 V17.5 M6.5 12 H17.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`,
+    );
+  }
+  if (kind === "water") {
+    return shell(
+      "#0369a1",
+      `<path d="M12 5.5 C12 5.5 6.8 11 6.8 14.2 A5.2 5.2 0 0 0 17.2 14.2 C17.2 11 12 5.5 12 5.5 Z" fill="#ffffff"/>`,
+    );
+  }
+  return shell(
+    "#3f3f46",
+    `<path d="M7 18 V7 A1.5 1.5 0 0 1 8.5 5.5 H12.5 A1.5 1.5 0 0 1 14 7 V18 M6 18 H15 M14 10 H16 A1.5 1.5 0 0 1 17.5 11.5 V15 A1.2 1.2 0 0 0 20 15 V9.5 L17.8 7.3" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+     <path d="M9 8 H12" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>`,
+  );
 }

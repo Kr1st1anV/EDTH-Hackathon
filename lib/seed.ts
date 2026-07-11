@@ -9,7 +9,9 @@ import type {
   CarePoint,
   Substation,
   SupplyItem,
+  KritisSite,
 } from "./types";
+import { normalizeCitizenProfile, householdFromSize } from "./vulnerability";
 
 // ============================================================
 // BERLIN — real city, real coordinates, neutral professional
@@ -259,6 +261,31 @@ export const seedLighthouses: Lighthouse[] = [
   },
 ];
 
+// Real Berlin critical infrastructure — own map layer (default off);
+// the AI references these contextually (empty tank -> nearest fuel,
+// medical surge -> nearest hospital).
+export const BERLIN_KRITIS: KritisSite[] = [
+  { id: "kr-h1", name: "Charité Campus Mitte", pos: [52.5236, 13.3782], kind: "hospital" },
+  { id: "kr-h2", name: "Vivantes Klinikum im Friedrichshain", pos: [52.5266, 13.4394], kind: "hospital" },
+  { id: "kr-h3", name: "Vivantes Klinikum Am Urban", pos: [52.4897, 13.4053], kind: "hospital" },
+  { id: "kr-h4", name: "St. Hedwig-Krankenhaus", pos: [52.524, 13.4055], kind: "hospital" },
+  { id: "kr-w1", name: "Wasserwerk Tegel", pos: [52.576, 13.262], kind: "water" },
+  { id: "kr-w2", name: "Wasserwerk Friedrichshagen", pos: [52.448, 13.621], kind: "water" },
+  { id: "kr-f1", name: "Tankstelle Holzmarktstraße", pos: [52.5118, 13.43], kind: "fuel" },
+  { id: "kr-f2", name: "Tankstelle Chausseestraße", pos: [52.531, 13.383], kind: "fuel" },
+  { id: "kr-f3", name: "Tankstelle Mehringdamm", pos: [52.493, 13.388], kind: "fuel" },
+];
+
+// Real large Berlin halls NOT yet activated as lighthouses — the AI
+// proposes them as alternative activations when new blackout zones appear.
+export const BERLIN_RESERVE_SITES: { name: string; pos: [number, number] }[] = [
+  { name: "Max-Schmeling-Halle", pos: [52.5435, 13.4058] },
+  { name: "Velodrom Berlin", pos: [52.5108, 13.4453] },
+  { name: "Erika-Heß-Eisstadion", pos: [52.5417, 13.3702] },
+  { name: "Horst-Korber-Sportzentrum", pos: [52.5115, 13.2437] },
+  { name: "Sporthalle Schöneberg", pos: [52.4823, 13.3579] },
+];
+
 // Conterbase container modules (C2 Smart / C8 Max) at major
 // squares and transport hubs across the city.
 export const seedContainers: ContainerUnit[] = [
@@ -319,7 +346,7 @@ export const seedContainers: ContainerUnit[] = [
 export const seedBuses: Bus[] = [
   {
     id: "bus-1",
-    callsign: "BUS-01",
+    callsign: "Bus 100",
     pos: [52.5188, 13.4079], // at Rotes Rathaus
     status: "deployed",
     capacity: 55,
@@ -342,7 +369,7 @@ export const seedBuses: Bus[] = [
   },
   {
     id: "bus-2",
-    callsign: "BUS-02",
+    callsign: "Bus 200",
     pos: [52.5268, 13.4385], // at Sporthalle Friedrichshain
     status: "deployed",
     capacity: 55,
@@ -364,7 +391,7 @@ export const seedBuses: Bus[] = [
   },
   {
     id: "bus-3",
-    callsign: "BUS-03",
+    callsign: "Bus M41",
     pos: [52.532, 13.41], // supply shuttle through the city centre
     status: "enroute",
     capacity: 45,
@@ -386,7 +413,7 @@ export const seedBuses: Bus[] = [
   },
   {
     id: "bus-4",
-    callsign: "BUS-04",
+    callsign: "Bus M29",
     pos: [52.4812, 13.4342], // at Rathaus Neukölln
     status: "resupply",
     capacity: 55,
@@ -406,7 +433,7 @@ export const seedBuses: Bus[] = [
   },
   {
     id: "bus-5",
-    callsign: "BUS-05",
+    callsign: "Bus 142",
     pos: [52.53, 13.38], // patrol loop between the three shelters
     status: "enroute",
     capacity: 45,
@@ -429,7 +456,7 @@ export const seedBuses: Bus[] = [
   },
   {
     id: "bus-6",
-    callsign: "BUS-06",
+    callsign: "Bus 245",
     pos: [52.503, 13.423], // at the citizen safe space in Neukölln
     status: "deployed",
     capacity: 55,
@@ -481,31 +508,45 @@ function genHouseholds(): Citizen[] {
       const size = 1 + Math.floor(rnd() * 5); // 1..5 people
       const vulnerable = rnd() < 0.22;
       const safe = Math.round(rnd() * 60) / 10; // 0..6 days
-      out.push({
-        id: `hh-${c.tag}-${i + 1}`,
-        name: `Haushalt ${c.tag}-${String(i + 1).padStart(2, "0")}`,
-        pos: [
-          c.center[0] + (rnd() - 0.5) * 0.016,
-          c.center[1] + (rnd() - 0.5) * 0.026,
-        ],
-        householdSize: size,
-        vulnerable,
-        inventory: [],
-        safeDays: safe,
-        assignedLighthouseId: rnd() < 0.7 ? c.assigned : null,
-        checkedIn: rnd() < 0.6,
-      });
+      out.push(
+        normalizeCitizenProfile({
+          id: `hh-${c.tag}-${i + 1}`,
+          name: `Haushalt ${c.tag}-${String(i + 1).padStart(2, "0")}`,
+          pos: [
+            c.center[0] + (rnd() - 0.5) * 0.016,
+            c.center[1] + (rnd() - 0.5) * 0.026,
+          ],
+          household: householdFromSize(size, vulnerable),
+          householdSize: size,
+          contactPhone: "",
+          disabilities: {
+            enabled: rnd() < 0.08,
+            mobility: rnd() < 0.05,
+            sensory: rnd() < 0.03,
+            cognitive: rnd() < 0.02,
+            notes: "",
+          },
+          vulnerable,
+          inventory: [],
+          safeDays: safe,
+          assignedLighthouseId: rnd() < 0.7 ? c.assigned : null,
+          checkedIn: rnd() < 0.6,
+        }),
+      );
     }
   }
   return out;
 }
 
 export const seedCitizens: Citizen[] = [
-  {
+  normalizeCitizenProfile({
     id: "cit-1",
     name: "Anna K.",
     pos: [52.5242, 13.402],
+    household: { adults: 2, children: 1, elderly: 0, pets: 1 },
     householdSize: 3,
+    contactPhone: "+49 170 1112233",
+    disabilities: { enabled: false, mobility: false, sensory: false, cognitive: false, notes: "" },
     vulnerable: false,
     inventory: [
       { category: "water", label: "Bottled water", quantity: 12, unit: "L", daysCoverage: 1.3 },
@@ -515,12 +556,15 @@ export const seedCitizens: Citizen[] = [
     safeDays: 1.5,
     assignedLighthouseId: "lh-mitte-1",
     checkedIn: true,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-2",
     name: "Mehmet Y.",
     pos: [52.5158, 13.4155],
+    household: { adults: 2, children: 2, elderly: 0, pets: 0 },
     householdSize: 4,
+    contactPhone: "+49 171 4455667",
+    disabilities: { enabled: true, mobility: false, sensory: false, cognitive: false, notes: "Insulin-dependent child" },
     vulnerable: true,
     inventory: [
       { category: "water", label: "Bottled water", quantity: 6, unit: "L", daysCoverage: 0.5 },
@@ -529,12 +573,15 @@ export const seedCitizens: Citizen[] = [
     safeDays: 0.5,
     assignedLighthouseId: "lh-fk-2",
     checkedIn: true,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-3",
     name: "Familie R.",
     pos: [52.5031, 13.4228],
+    household: { adults: 2, children: 2, elderly: 1, pets: 2 },
     householdSize: 5,
+    contactPhone: "+49 30 9876543",
+    disabilities: { enabled: false, mobility: false, sensory: false, cognitive: false, notes: "" },
     vulnerable: false,
     inventory: [
       { category: "warmth", label: "Blankets", quantity: 8, unit: "pcs", daysCoverage: 10 },
@@ -544,23 +591,29 @@ export const seedCitizens: Citizen[] = [
     safeDays: 4,
     assignedLighthouseId: "lh-c1",
     checkedIn: true,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-4",
     name: "Sofia L.",
     pos: [52.5292, 13.3925],
+    household: { adults: 0, children: 0, elderly: 1, pets: 0 },
     householdSize: 1,
+    contactPhone: "+49 172 9988776",
+    disabilities: { enabled: true, mobility: true, sensory: false, cognitive: false, notes: "Walker, limited stairs" },
     vulnerable: true,
     inventory: [],
     safeDays: 0,
     assignedLighthouseId: null,
     checkedIn: false,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-5",
     name: "Jonas B.",
     pos: [52.5088, 13.399],
+    household: { adults: 2, children: 0, elderly: 0, pets: 0 },
     householdSize: 2,
+    contactPhone: "+49 160 5544332",
+    disabilities: { enabled: false, mobility: false, sensory: false, cognitive: false, notes: "" },
     vulnerable: false,
     inventory: [
       { category: "water", label: "Bottled water", quantity: 10, unit: "L", daysCoverage: 2.5 },
@@ -568,12 +621,15 @@ export const seedCitizens: Citizen[] = [
     safeDays: 1,
     assignedLighthouseId: "lh-fk-1",
     checkedIn: true,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-6",
     name: "Greta H.",
     pos: [52.5335, 13.3905],
+    household: { adults: 0, children: 0, elderly: 1, pets: 1 },
     householdSize: 1,
+    contactPhone: "+49 163 2211445",
+    disabilities: { enabled: false, mobility: false, sensory: false, cognitive: false, notes: "" },
     vulnerable: true,
     inventory: [
       { category: "food", label: "Ready meals", quantity: 4, unit: "pcs", daysCoverage: 2 },
@@ -582,12 +638,15 @@ export const seedCitizens: Citizen[] = [
     safeDays: 2,
     assignedLighthouseId: "lh-pankow-2",
     checkedIn: true,
-  },
-  {
+  }),
+  normalizeCitizenProfile({
     id: "cit-7",
     name: "Café Morgenrot",
     pos: [52.5185, 13.3925],
+    household: { adults: 2, children: 0, elderly: 0, pets: 0 },
     householdSize: 2,
+    contactPhone: "+49 30 44556677",
+    disabilities: { enabled: false, mobility: false, sensory: false, cognitive: false, notes: "" },
     vulnerable: false,
     inventory: [
       { category: "water", label: "Canisters", quantity: 60, unit: "L", daysCoverage: 8 },
@@ -595,7 +654,7 @@ export const seedCitizens: Citizen[] = [
     safeDays: 5,
     assignedLighthouseId: "lh-c2",
     checkedIn: true,
-  },
+  }),
   ...genHouseholds(),
 ];
 
@@ -718,10 +777,10 @@ export const seedAlerts: Alert[] = [
   {
     id: "al-3",
     severity: "info",
-    title: "BUS-05 auf Schutzraum-Patrouille",
-    message: "BUS-05 pendelt zwischen Hauptbahnhof, Gesundbrunnen und Fichtebunker Kreuzberg.",
+    title: "Bus 142 auf Schutzraum-Patrouille",
+    message: "Bus 142 pendelt zwischen Hauptbahnhof, Gesundbrunnen und Fichtebunker Kreuzberg.",
     zone: "Stadtweit",
     createdAt: Date.now() - 1000 * 60 * 20,
-    audience: ["government", "driver"],
+    audience: ["government"],
   },
 ];

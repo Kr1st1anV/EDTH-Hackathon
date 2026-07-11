@@ -1,5 +1,5 @@
-import Cockpit from "@/components/shell/Cockpit";
+import AppRoot from "@/components/app/AppRoot";
 
 export default function Home() {
-  return <Cockpit />;
+  return <AppRoot />;
 }

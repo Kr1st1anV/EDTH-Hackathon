@@ -233,3 +233,115 @@
 - Praktischer Nutzen
 - Skalierbarkeit
 
+
+---
+
+## 🔄 SYNC — STAND 11. JULI 2026, ~13:10 (Runden 7–16, alles verifiziert, tsc clean)
+
+**Für jede KI, die hier weiterarbeitet: Das ist der aktuelle Gesamtzustand. localStorage-Key ist `beacon-state-v14`. Dev-Server läuft auf Port 3000 (NUR einer — alte Doppel-Server-Falle beachten).**
+
+### Kernmechanik heute: Szenario-Simulation (das Herz der App)
+- **Reload = Null:** Die Stadt lädt RUHIG (keine Zonen, kein Demand, keine Alerts). Jede Krise ist ein **Szenario** im Simulations-Panel (unten rechts, FlaskConical-Button, nur Government). Seed-Krisen (Prenzlauer Berg/Kreuzberg/Friedrichshain) + Region-Krisen liegen dort AUSGESCHALTET bereit (`scenariosFromZones`: active:false + frozen-Snapshot).
+- **Szenario-Typen** (`lib/scenarios.ts`, SCENARIO_SPECS): blackout, earthquake, flood (2.6× gestreckt), attack-grid (failt nächstes Umspannwerk), attack-drone. Typ wählen → Karte klicken (mapMode "pick-scenario") → Zone + Hubs + Demand-Burst + Alert + Not-Leuchttürme entstehen sofort.
+- **Toggle on/off:** `setScenarioActive` — aus friert ALLES ein (Zonen, Care Points, Sim-Haushalte `hh-sim-<scnId>-*`, Volunteer-Leuchttürme) und gibt Busse frei, Umspannwerke werden repariert, Sim-Demand (`citizenId` Prefix `sim-<scnId>`) gelöscht; an = restore. `removeScenario` löscht endgültig.
+- **tickScenarios** (alle 2s aus Cockpit, neben tickBuses): Demand-Spawn an Zuhause-Positionen (p=0.18, Cap 14/Szenario) · versorgte Care Points füllen sich wieder (p=0.015) · Freiwillige öffnen ihr EIGENES Zuhause als citizen-Leuchtturm (max 3/Szenario, VOLUNTEER_SPACES) · Shelter-Occupancy steigt · **Hub-Garantie**: jede aktive Zone hält 1–4 Care HUBS (clamp(pop/15000,1,4)), 1/Tick nachgelegt.
+
+### Dispatcher-Prinzip: "Der NÄCHSTE Bus, sofort, lokal"
+- **Jeder unresolvte Demand >4s ohne aktiven Care Point <700m wird SOFORT selbst KI-Care-Point** (tickBuses Schritt 3.5, max 3/Tick, Cap 20 aktive CPs) → nächster Bus im selben Tick zugewiesen.
+- **Distanz-Gate:** CP <30s alt nimmt nur Busse <2,5 km; danach max 8 km. NIE quer durch die Stadt (Katastrophen-Traffic-Argument).
+- **Requirierung:** jeder unbesetzte CP zieht den NÄCHSTEN Live-Linienbus <3 km aus dem VBB-Radar (autoRequisitionCheck, 8/Pass, Cap 60, Radar-Poll 10s), übersprungen nur wenn Idle-Flottenbus <1,2 km. Patrouillen-Busse sind dispatchbar (patrol wird bei Zuweisung gestrippt). Requisitions-IDs mit Random-Suffix (Kollisions-Fix).
+- **Hilfe sichtbar:** versorgender Bus resolvet Demand <800m (3/Tick), vorbeifahrender nur <250m, Walk-in zu Leuchtturm nur <350m p=0.12 — Demand verschwindet NIE ohne sichtbare Ursache (war ein Bug).
+- Rounds: offene CPs erst 1 Bus (breadth-first, nach Zonen-Priorität sortiert), dann Hubs bis 3 / normale bis 2.
+
+### Strategische Platzierung (kein Punkt mehr im Wasser)
+- `strategicSpot` im Store: nächster echter Anker im Polygon (reserveSites → Leuchttürme → KRITIS → Container → UWs), sonst Bürger-Zuhause, sonst towardCentroid.
+- **startScenario spawnt 12 synthetische Haushalte** um die Hubs — Demand kommt von echten Adressen.
+- **Async-Snap auf echte OSM-Gebäude:** `fetchStrategicSites` (lib/regionData.ts, Overpass: Schulen/Hallen/Rathäuser/Kirchen/Bahnhöfe) → Hubs + Not-Leuchttürme werden auf reale Gebäude verlegt, Namen "Care Hub <Gebäudename>".
+- Not-Leuchttürme (2/Szenario) werden beim Start DIREKT AKTIVIERT (nicht nur Proposals), landen in scenario.lighthouseIds.
+
+### Prioritäten-System (`lib/priority.ts`)
+- Score 0–100 pro Zone (Severity + Pop + gewichtete Anfragen [medical ×2] + unversorgter Bedarf + Dauer − Kräfte vor Ort), Tier p1/p2/p3 (rot/orange/gelb, TIER_HEX).
+- Karten-Layer "priority" (default an, Gov only): Zonen-Umrisse in Tier-Farbe, **Badge zeigt "P1 · 42k" = Rang + BETROFFENE** (nicht Score — wurde als Personenzahl missverstanden). Ranking-Liste in GovLeft (Klick = flyTo). Dispatcher priorisiert CPs nach Zonen-Score.
+
+### UI-Kontrollen (MapOverlay / Cockpit)
+- **SimulationPanel** unten rechts (right-[6.75rem]): Szenario-Liste mit Toggles + Trash, Kind-Grid zum Starten.
+- **SpeedControl** (right-14, neben Fadenkreuz): 1×/2×/4×/8× Zeitraffer = Tick-Loop läuft n× pro 2s. STEP = 0.0003 (~60 km/h realistisch), Depot-Fahrten ×2.
+- **Seitenpanels einklappbar:** Chevron-Handles Mitte links/rechts der Karte (Cockpit, grid-cols via CSS-Var).
+- **ProposalToasts** oben mittig: KI-Vorschläge als Action-Cards (Übernehmen grün = store.approveProposal / Zeigen / X).
+- **Care-Point-Icon:** blaues Haus-Badge, Ring rot=wartet/amber=in Versorgung, grün=versorgt; Hubs 44px mit Flammen-Dot.
+- Heatmap dezent (r=26, 1 Mini-Ring); **Citizen sieht KEINE Heatmap/Demand-Marker**, nur offene Hubs <4km + Leuchttürme.
+
+### KI / APIs
+- **lib/ai.ts: gpt-5.1, reasoning medium, max 6000 Tokens** (Upgrade von gpt-5-mini/minimal). Override via OPENAI_MODEL. Key in .env.local (nach Hackathon rotieren!).
+- Routen: /api/inventory (Vision), /api/recommend, /api/loadout, /api/lighthouse-suggest, /api/blackout-plan, /api/ingest (externe Events, INTEGRATION.md), /api/status.
+- Extern: Nominatim (UA-Pflicht in Node!), Overpass-Mirror-Kette (overpass-api.de → maps.mail.ru → private.coffee), OSRM, VBB/DB/BVG-Radar (transport.rest).
+
+### Gotchas für die nächste KI
+- **Neue UI-Strings MÜSSEN in lib/i18n.ts in ALLE 5 Sprachen** (de/en/es/uk/fr) — Blöcke enden bei ~Zeile 261/496/731/966/1201.
+- IDs immer mit Random-Suffix (`Date.now()` allein kollidiert bei Burst-Erzeugung — zweimal gefixt).
+- localStorage-Key-Bump bei Layer-/State-Shape-Änderungen (aktuell v14).
+- Scenario-Assets IMMER in scenario.zoneIds/carePointIds/lighthouseIds registrieren, sonst räumt der Toggle nicht auf.
+- pointInPolygon lebt in lib/utils.ts (Store re-exportiert).
+- Leaflet + Panel-Collapse: window-resize-Event dispatchen, sonst graue Fläche.
+- **Offen/Ideen:** Mobile-App für Citizen (4-km-Radius-View ist vorbereitet) · Einsatztagebuch-Export existiert · 72h-Notstrom-Tracking geskippt.
+
+### Nachtrag 11. Juli ~14:20 (Runde 19): Hubs-only + KI-Koordinator
+- **Hubs-only-Modell:** Auto-Care-Point-pro-Demand ENTFERNT (grüne Häuser-Flut an Kreuzungen war der Bug). Es gibt nur noch CARE HUBS (blau, isHub) — Szenario-Start, Hub-Garantie, Umspannwerk-Ausfall und Command erzeugen Hubs. Demand bleibt auf eigenem Layer (Marker + dezente Heatmap) sichtbar, bis Hilfe da ist: Hub-Crews versorgen 1,2 km ins Umfeld (3/Tick), Leute laufen zu besetzten Hubs (<600m, p=0.25) und Leuchttürmen (<350m). localStorage `beacon-state-v15`.
+- **KI-Koordinator-Agent:** `/api/coordinate` (gpt-5.1 + BEACON_SYSTEM, strict JSON: summary + actions[create-hub|broadcast|note]) + `components/shell/CoordinatorBridge.tsx` (alle 75s bei aktivem Szenario, Kickoff nach 12s): schickt kompakte Lage (Zonen-Prioritäten, Hub-Zustände, Flotte, offener Demand), wendet Entscheidungen mit Guardrails an (create-hub nur in aktiver Zone + >800m Lücke, max 2/Zyklus; broadcast 5-min-Cooldown; alles im Einsatztagebuch als "KI-Koordinator: …"). Mock-Modus = still, deterministischer Dispatcher läuft immer weiter.
+- **Hub-Betriebszustände (Task-Vokabular):** lib/status.ts hubState() → Aufbau/betriebsbereit/ausgelastet/Nachversorgung nötig/Rückbau/geschlossen, farbig im Hub-Popup + "{n} Busse im Verbund" (i18n hub.state.* ×5).
+- **Beacon Wi-Fi-Status:** lib/status.ts busCommState() → offline/lokales Portal/Internet/kritisch aus bus.connectivity, im Bus-Popup (i18n comm.* ×5).
+- Verifiziert: tsc + eslint + next build clean, /api/coordinate + /api/recommend live getestet.
+
+### Nachtrag 11. Juli ~14:45 (Runde 20): Stationäre Hub-Crews + Bevölkerungs-Index
+- **hubTargetFor(pop) = clamp(round(pop/10000), 1, 8):** Hub-Anzahl skaliert mit Betroffenen (Berlin-Zone 127k → 8 Hubs, Kleinstadt → 1-2). startScenario verteilt sie kreisförmig (Himmelsrichtungs-Namen), Hub-Garantie in tickScenarios nutzt dieselbe Formel.
+- **Stationäre 3-Bus-Besatzung:** Hubs werden NIE "served" — needScore 0 heißt "Crew steht bereit" (kein Vorrats-Drain im Leerlauf). Zulauf-Regel: besetzte Hubs mit needScore <25% bekommen p=0.3 pro Tick +20-70 Personen Zulauf. Depot-Lauf setzt `homeCarePointId` (neues Bus-Feld) → Homecoming-Schritt im Assignment schickt den Bus nach dem Refill zurück zu SEINEM Hub. Kein Hin-und-Her mehr.
+- **Requirierung = Regions-Sweep:** understaffed = jeder CP mit Crew < Soll (Hub 3 / normal 2); pro CP werden Slots mit den nächsten Linienbussen ≤2,5 km gefüllt (12/Pass, Cap 60), Idle-Flottenbusse <1 km zählen auf die Slots. Assignment-Gate: frisch 2,5 km, danach max 4 km (vorher 8).
+- Verifiziert: tsc/eslint/build clean.
+
+### Nachtrag 11. Juli ~15:10 (Runde 21): Ready-Hubs, Patrouillen, ruhige Karte
+- **Hub-Ready-Anzeige:** carePointHtml hat crew/ready-Params — Crew-Zähler-Pill "n/3" unten links am Haus-Badge (grün wenn voll), voll besetzter Hub = solider grüner Ring statt Puls. Hub-Marker zIndexOffset 750 (über Bus-Icons); ankommende Crew parkt im Ring ~120m UM den Hub (Winkel nach servedBy-Index) statt auf ihm.
+- **Patrouillen-Busse:** Bus-Feld `roamZoneId` — pro aktiver Zone patrouillieren 2-4 Busse (clamp(pop/35000,2,4)), fahren via resolveBusTarget immer zum nächsten offenen Demand in ihrer Zone (sonst Zentrum), verweilen dort (Drive-by-Resolution 250m räumt ab), dann weiter. Rekrutierung in tickScenarios (1/Tick, idle+<4km vom Zentrum, nicht hub-gebunden), Dispatch-Feed "→ Patrouille <Gebiet>". Rover sind von Hub-Assignment/Requisition ausgenommen (available() + nearIdle prüfen !roamZoneId); Zone weg → standby (Movement-Cleanup + setScenarioActive-Release inkl. homeCarePointId).
+- **Karte ruhiger:** Haushalts-Layer (graue/rote/orange Punkte, Mitte-Cluster) default AUS (Layer-Toggle bleibt). localStorage `beacon-state-v16`.
+- Verifiziert: tsc/eslint/build clean.
+
+### ⚠️ PIVOT 11. Juli ~16:00 (Runde 22): HUMAN-IN-THE-LOOP-Leitstelle (Challenger-Feedback!)
+**Challenger-Feedback:** Bus-Tracking gut, Automatisierung problematisch ("man weiß nie, wie reliable AI ist"), Fahrer-Uber-App unnötig, Leitstelle = Kern: Menschen platzieren/entscheiden alles, KI nur als optionaler Entwurfs-Button. Danach umgebaut:
+- **Case-Workflow:** Ereignis (Szenario/UW-Ausfall) erzeugt NUR noch Zone + Sim-Haushalte + Demand + **Eingangs-Meldung** (`inbox`, IncomingReport) — KEINE Auto-Hubs/-Leuchttürme/-Dispatch mehr. Leitstelle: Eingang → „Fall anlegen" (`cases`, IncidentCase mit CASE_CHECKLIST) → GovLeft wird Fall-Workspace: Checkliste A–H (Meldung prüfen / Black Spots markieren / Hubs platzieren / Busse entsenden / Patrouillen / Bevölkerung warnen / Überwachen / Entwarnung+schließen), jeder Schritt mit Action-Buttons + optionalem „KI-Entwurf"-Button (Sparkles). closeCase = Szenario off + Fall zu.
+- **Manuelle Werkzeuge (Store):** placeHub (mapMode pick-hub), armBlackSpot/addBlackSpot (pick-blackspot), dispatchBusesToCarePoint/dispatchAllHubs (Flotte ≤4km, Fehlbestand requiriert nächste Linienbusse ≤2,5km aus `liveCandidates`), startPatrol (idle Bus oder Requirierung), sendCaseAlert, suggestBlackSpots (KRITIS-Kliniken in Zone), suggestHubs (Proposals kind "hub" via strategicSpot — Mensch gibt frei, approveProposal legt Hub an + Scenario-Adoption).
+- **Black Spots:** `blackSpots` (BlackSpot: care-home/hospital/dialysis/other, lastVisit) — immobile Menschen, Patrouillen fahren sie ALLE 4 min an (resolveBusTarget priorisiert überfällige vor Demand, Besuch stempelt lastVisit in tickBuses via bsVisits-Map). Marker: dunkles Badge (Bett/Kreuz), roter Puls-Ring wenn überfällig, Popup mit letztem Besuch + Entfernen.
+- **Auto-Assist-Schalter** (`autoAssist`, default AUS, Toggle im Sim-Panel mit Hinweistext): gated Auto-Assignment (tickBuses Step 4), autoRequisitionCheck, Hub-Garantie, Auto-Patrouillen-Rekrutierung, CoordinatorBridge. Homecoming (Depot-Rückkehr zum Heimat-Hub) bleibt IMMER an (stehende Order des Menschen). Mit Auto-Assist AN = alte Voll-Demo.
+- GovLeft neu: Eingang → Aktive Fälle → 4 Stats → Prioritäten → Warnfeed (BusList raus); Fall offen = Workspace ersetzt alles. localStorage `beacon-state-v18`? NEIN: **v17**. i18n case.*/bs.*/sim.autoAssist* ×5 (~40 Keys).
+- Verifiziert: tsc/eslint/build clean. Fahrer-Ansicht unangetastet gelassen (De-Priorisierung, kein Abriss).
+
+### Nachtrag 11. Juli ~16:45 (Runde 23): NINA-Eingang + Rezept rechts
+Korrektur nach User-Klärung des Pivots:
+- **Startbild = Karte + fast nichts:** GovLeft zeigt NUR noch "Eingang — NINA" (MoWaS/NINA-Branding, echte Anbindung = warnung.bund.de-Feed als späterer Schritt). Stats/Prioritäten/Warnfeed/Busliste aus GovLeft ENTFERNT. Neben dem Zähler ein "Simulieren"-Button → Formular (Ereignistyp-Select, Titel/Warntext customizable, Prefill = SCENARIO_SPECS) → armScenario(kind, {title,message}) → Karten-Klick löst die simulierte NINA-Warnung aus (`pendingScenarioCustom` im Store, startScenario nutzt Custom-Texte für den Report).
+- **Rechts poppt erst mit Fall auf:** GovRight ohne aktiven Fall = Leerzustand ("Kein aktiver Fall …") + Journal. "Fall bearbeiten" auf der NINA-Karte → CaseRecipe (neue Datei components/panels/government/CaseRecipe.tsx, aus GovLeft verschoben, NINA-Kopf rot) + ProposalList + DispatchFeed + eingeklapptes "Erweiterte Werkzeuge" (Broadcast/CarePoint/Blackout-Editor/AI-Cards/OpenSystem) + Journal.
+- **Fahrer = Busübersicht:** driverView default "mine"→"fleet".
+- i18n nina.*/case.edit/right.* ×5. tsc/eslint/build clean.
+- **Offen (User-Wunsch, noch nicht gebaut):** Bürger-Ansicht als "ein Bild"/3-Click-System; echtes Drag&Drop der Rezept-Pins (aktuell Button→Karten-Klick); echte NINA-API-Anbindung.
+
+### Nachtrag 11. Juli ~17:00 (Runde 24): Beide Leitstellen-Fenster
+GovLeft hat jetzt ZWEI Tabs (User: "beide Menüs sind wichtig"): **"Eingang"** (NINA-Warnungen + Simulieren + aktive Fälle, mit rotem Ungelesen-Badge) und **"Lage"** (die komplette alte Datenansicht: 4 Stat-Kacheln, Sekundärzeile Haushalte/Conterbase/Live-ÖPNV, Prioritäten-Ranking, Bus-Einheiten-Liste nearest-first, Warnmeldungs-Feed). Tab-Switcher unter dem PanelHeader, default "Eingang". tsc/eslint/build clean.
+
+### Nachtrag 11. Juli ~17:15 (Runde 25): Alle Menüs zurück, in Tabs sortiert
+GovRight hat jetzt ebenfalls 2 Tabs: **"Einsatz"** (aktiver Fall → CaseRecipe + Proposals + DispatchFeed + Journal; sonst Leerzustand + Journal) und **"Aktionen"** (ALLE alten Command-Action-Karten dauerhaft verfügbar: Broadcast, Care-Point-Anlage, DispatchFeed, Blackout-Editor, ProposalList, Loadout-KI, Leuchtturm-Vorschläge, OpenSystem, Journal — nicht mehr hinter Collapse versteckt). Selection-DetailView überlagert weiterhin beide. i18n right.tabCase/right.tabActions ×5. Vollständige Menü-Matrix: links Eingang|Lage, rechts Einsatz|Aktionen. tsc/eslint/build clean.
+
+### Nachtrag 11. Juli ~18:00 (Runde 26): Stabs-Arbeit nach Mentoren-Gespräch
+Erkenntnisse aus Mentoren-Transkript (WICHTIG für Pitch!): (1) Kernwert = "BEACON bringt Informationen zusammen, die sonst nicht existieren, und macht sie auswertbar" — Berlin-Beispiel: Leuchttürme 12h zu spät aktiviert, weil Bedarf unsichtbar; (2) Papier ist das Operating System des Stabs; (3) Vorschläge MIT Begründung statt Steuerung (andere Leitstelle kontrolliert die Busse); (4) Hochrechnung: nie hören alle Bürger, aber informed decision via Extrapolation; (5) FwDV 100 = Stabs-Prozedere; (6) Pitch: EIN Ding gut zeigen, nicht alles; (7) Nutzer lenken, so wenig Klicks wie möglich; (8) Bürger-Dedupe via Handynummer, Info-Kiosk/Terminal-Idee.
+Umgesetzt:
+- **lib/report.ts:** REGISTRATION_RATE=6%, extrapolateNeeds (gemeldet→hochgerechnet je Kategorie), computeRecommendations (deterministisch, JEDE Empfehlung mit Daten-Begründung: Hub-Defizit vs BBK-Richtwert inkl. Berlin-12h-Lehre, unbesetzte Hubs, Medizin-Cluster→Rettungsdienst vorwarnen, fehlende Patrouille, überfällige Black Spots, Nachschub), buildLageberichtHtml + printLagebericht (Druckfenster: Kopf mit FwDV-100-Verweis, 1. Schadenlage, 2. Bedarfslage hochgerechnet, 3. Eigene Lage/Mittel mit Hub-Zuständen + Hinweis "verfügbares, nicht kontrolliertes Material", 4. Handlungsempfehlungen mit ☐-Checkboxen [SOFORT/ZEITNAH/PLANUNG] zum Abarbeiten, 5. Einsatztagebuch-Auszug; window.print onload).
+- **Lage-Tab:** "Lagebericht drucken (für den Stab)"-Button prominent, Handlungsempfehlungen-Liste (farbige Priorität + Begründung klein), Bedarfslage-Tabelle (gemeldet|hochgerechnet, 6%-Hinweis).
+- **CaseRecipe:** FwDV-100-Phasen-Tags je Schritt (Lagefeststellung/Planung/Befehlsgebung/Kontrolle/Einsatzende).
+- i18n gov.print/recs/needs/registered/estimated/needsHint + fwdv.* ×5. Lagebericht selbst bewusst Deutsch (Stabsdokument).
+- **Offen/Pitch-Notizen:** Bürger-Dedupe via Handynummer, Info-Kiosk-Modus (Terminal ohne eigenes Gerät), Bürger "ein Bild"/3-Klick. PITCH-FOKUS: Bedarfs-Transparenz + Hochrechnung + Lagebericht zeigen, nicht alles.
+
+### Nachtrag 11. Juli ~18:45 (Runde 27): Steuerbarkeit-Fixes + KI-Analyse-Karte
+- **Klick-Bug in Zonen GEFIXT:** Zonen-Polygone `interactive` nur wenn mapMode==="none" && Government — bei JEDEM Platzier-Modus (Standort setzen, Hub, Black Spot) fallen Klicks durch aufs Map-Click-Handling; für Citizen ganz non-interactive (kein "Wilmersdorf 84.700"-Popup mehr beim Platzieren). alertFlash ebenfalls non-interactive.
+- **Bürger → Care Hubs:** CitizenLeft rankt Care Hubs ZUERST (blaues BusFront-Hero-Icon, "n/3 Busse vor Ort"); Leuchttürme nur Fallback wenn kein Hub <6 km ("nur wenn Kacke am Dampfen"). Alternativen-Klick selektiert carepoint korrekt.
+- **Zeitraffer GEFIXT:** statt n Ticks pro 2s-Beat verkürzt Cockpit den Beat selbst (2000/speed ms, min 200) — Beschleunigung sichtbar/smooth; Interval reagiert auf simSpeed-Änderung.
+- **Drucken auffindbar:** Lagebericht-Button zusätzlich im Rezept-Schritt "Überwachen" (printLagebericht(getState())).
+- **Einsatz-UI-Politur:** Fortschrittsbalken im NINA-Kopf, aktueller (erster offener) Schritt mit border-fg hervorgehoben.
+- **KI-Analyse-Karte:** store.analysisHeatmap (Toggle-Button im Hubs-Schritt "KI-Analyse-Karte (beste Standorte)"), MapView rendert blau→violett-Heatmap (ANALYSIS_GRADIENT) aus Haushalten (householdSize), offenem Demand (count) und Black Spots — Advisory-Overlay, Hotspots ohne Hub = Platzierungs-Empfehlung.
+- **Black Spots automatisch + Bahnhöfe:** BlackSpotKind + "station" ("U"-Glyph). createCase markiert automatisch: KRITIS-Kliniken sofort + fetchBlackSpotSites (regionData: Overpass nursing_home/social_facility/hospital/railway station|halt/subway, 2,5km, Cap 10, Dedupe 150m, nur in Zone) async — Patrouillen fahren Bahnhöfe/Heime damit von selbst an (resolveBusTarget-Blackspot-Logik greift).
+- tsc/eslint/build clean.

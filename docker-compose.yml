@@ -1,0 +1,27 @@
+services:
+  beacon:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - beacon-data:/data
+    environment:
+      - BEACON_DATA_DIR=/data
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1-mini}
+      - NINA_FEED_URL=${NINA_FEED_URL:-}
+    restart: unless-stopped
+
+  # Optional reverse proxy for care-bus edge Wi-Fi portal
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - beacon
+    restart: unless-stopped
+
+volumes:
+  beacon-data:

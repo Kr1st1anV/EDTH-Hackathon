@@ -12,11 +12,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** Monochrome status on light UI — shape + darkness, not hue. */
 export const STATUS_HEX: Record<Status, string> = {
-  ok: "#16a34a",
-  warn: "#b45309",
-  crit: "#b91c1c",
-  info: "#71717a",
+  ok: "#525252",
+  warn: "#737373",
+  crit: "#0a0a0a",
+  info: "#737373",
 };
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -108,4 +109,58 @@ export function supplyScoreStatus(score: number): Status {
   if (score <= 1) return "crit";
   if (score <= 3) return "warn";
   return "ok";
+}
+
+// ---- Care hub operating states (official task vocabulary) ----------------
+// Aufbau → betriebsbereit → ausgelastet / Nachversorgung nötig → Rückbau → geschlossen
+export type HubState =
+  | "setup"
+  | "operational"
+  | "atCapacity"
+  | "resupply"
+  | "teardown"
+  | "closed";
+
+export const HUB_STATE_STATUS: Record<HubState, Status> = {
+  setup: "info",
+  operational: "ok",
+  atCapacity: "warn",
+  resupply: "warn",
+  teardown: "info",
+  closed: "ok",
+};
+
+/** Operating state of a care point/hub, derived from its crew. */
+export function hubState(
+  cp: { id: string; status: string; needScore: number; needTotal: number; isHub?: boolean },
+  buses: Bus[],
+): HubState {
+  const crew = buses.filter((b) => b.assignedCarePointId === cp.id);
+  const onSite = crew.filter((b) => b.status === "deployed");
+  if (cp.status === "served") return crew.length > 0 ? "teardown" : "closed";
+  if (onSite.length === 0) return "setup";
+  if (onSite.some((b) => computeSupplyScore(b) <= 2)) return "resupply";
+  if (crew.length >= (cp.isHub ? 3 : 2) && cp.needScore > cp.needTotal * 0.5) {
+    return "atCapacity";
+  }
+  return "operational";
+}
+
+// ---- Beacon Wi-Fi communication state per bus -----------------------------
+// offline = no channel · portal = local crisis portal via mesh, no internet ·
+// internet = satellite/cellular uplink live · critical = unit unreachable
+export type CommState = "internet" | "portal" | "offline" | "critical";
+
+export const COMM_STATE_STATUS: Record<CommState, Status> = {
+  internet: "ok",
+  portal: "info",
+  offline: "warn",
+  critical: "crit",
+};
+
+export function busCommState(b: Bus, networkUp: boolean): CommState {
+  if (b.status === "offline") return "critical";
+  if (b.connectivity.starlink && networkUp) return "internet";
+  if (b.connectivity.meshLinked) return "portal";
+  return "offline";
 }
